@@ -1,0 +1,71 @@
+{
+  "brand": "AccessRelay Museum Assistant",
+  "networks": [
+    {
+      "name": "museum_access",
+      "front_man": "museum_access_assistant",
+      "hocon": "./museum_access.network.json",
+      "description": "Publishes demonstration museum access facts through public read actions.",
+      "tags": ["agentified-website", "accessrelay", "demo"],
+      "sample_queries": [
+        "Return published access facts for museum-demo for 2026-12-08.",
+        "What visit options are published for museum-demo?",
+        "List this publisher's venues."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "browser://mock",
+    "mock": true,
+    "byok_router": "http://127.0.0.1:8790/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "museum_access",
+    "front_man": "museum_access_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0f4c5c"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "museum_access",
+        "front_man": "museum_access_assistant",
+        "aliases": ["museum_access", "museum_access_assistant"],
+        "url": "museum_access"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": true,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_access_snapshot",
+      "get_visit_options",
+      "get_publisher_venues"
+    ]
+  }
+}

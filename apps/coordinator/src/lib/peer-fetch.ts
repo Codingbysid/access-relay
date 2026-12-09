@@ -1,0 +1,257 @@
+import {
+  buildPublicResearchTask,
+  createConsentGate,
+  createEvidenceStore,
+  createRunController,
+  sanitizeTraceEvent,
+  type PublicResearchTask,
+} from '@accessrelay/agent-adapter';
+import { evaluate } from '@accessrelay/access-engine';
+import type { RequirementProfile } from '@accessrelay/contracts';
+import { ActionBridgeClient } from './action-bridge.js';
+import type { StopEvidence } from '../types.js';
+
+export type ConsentPrompt = (input: {
+  runId: string;
+  task: PublicResearchTask;
+}) => Promise<boolean>;
+
+export type PeerStopConfig = {
+  stopId: string;
+  label: string;
+  venueId: string;
+  destinationOrigin: string;
+  networkName: string;
+};
+
+export type PeerRunEvent = Record<string, unknown>;
+
+export type PeerLoadHandle = {
+  runId: string;
+  cancel: () => void;
+  done: Promise<StopEvidence[]>;
+};
+
+export function resolveSameOriginUrl(path: string, expectedOrigin: string, label: string): string {
+  const normalizedExpected = new URL(expectedOrigin).origin;
+  const resolved = new URL(path, `${normalizedExpected}/`);
+  if (resolved.origin !== normalizedExpected) {
+    throw new Error(`${label} origin mismatch: expected ${normalizedExpected}, got ${resolved.origin}.`);
+  }
+  return resolved.href;
+}
+
+export function loadStopsViaPeerBridge(input: {
+  stops: PeerStopConfig[];
+  visitDate: string;
+  profile: RequirementProfile;
+  evaluationTime: string;
+  promptConsent: ConsentPrompt;
+  onEvent: (event: PeerRunEvent) => void;
+  signal?: AbortSignal;
+}): PeerLoadHandle {
+  const controller = createRunController(
+    () => `run-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`,
+  );
+  const run = controller.start();
+  controller.setState(run.runId, 'loading');
+
+  const combined = new AbortController();
+  const onOuterAbort = () => combined.abort(input.signal?.reason);
+  if (input.signal) {
+    if (input.signal.aborted) onOuterAbort();
+    else input.signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  run.signal.addEventListener(
+    'abort',
+    () => combined.abort(run.signal.reason),
+    { once: true },
+  );
+
+  const done = (async () => {
+    const consent = createConsentGate({
+      prompt: async (request) => input.promptConsent({ runId: request.runId, task: request.task }),
+      now: () => input.evaluationTime,
+    });
+    const evidence = createEvidenceStore();
+    const fetchedAt = input.evaluationTime;
+    const results: StopEvidence[] = [];
+
+    const push = (event: PeerRunEvent) => {
+      if (!controller.isActive(run.runId) && controller.state(run.runId) === 'cancelled') {
+        return;
+      }
+      input.onEvent(sanitizeTraceEvent(event) as PeerRunEvent);
+    };
+
+    try {
+      for (const stop of input.stops) {
+        if (combined.signal.aborted || !controller.isActive(run.runId)) {
+          throw new DOMException('Run cancelled', 'AbortError');
+        }
+        const task = buildPublicResearchTask({
+          venueId: stop.venueId,
+          visitDate: input.visitDate,
+          destinationOrigin: stop.destinationOrigin,
+          networkName: stop.networkName,
+        });
+
+        controller.setState(run.runId, 'awaiting_consent');
+        push({ source: 'adapter', type: 'awaiting_consent', task });
+        const decision = await consent.requestConsent({ runId: run.runId, task });
+        if (!controller.isActive(run.runId)) {
+          throw new DOMException('Run cancelled', 'AbortError');
+        }
+        if (!decision.allowed) {
+          push({
+            source: 'adapter',
+            type: 'consent_denied',
+            origin: task.destinationOrigin,
+            decidedAt: decision.decidedAt,
+          });
+          push({ source: 'adapter', type: 'denied_no_contact', origin: task.destinationOrigin });
+          // Zero-request rule: do not fetch manifest, network, bridge, or API for this origin.
+          continue;
+        }
+
+        push({
+          source: 'adapter',
+          type: 'consent_allowed',
+          origin: task.destinationOrigin,
+          decidedAt: decision.decidedAt,
+          payload: task,
+        });
+
+        controller.setState(run.runId, 'loading');
+        const manifestUrl = `${task.destinationOrigin}/agent-manifest.json`;
+        push({ source: 'adapter', type: 'loading_manifest', url: manifestUrl });
+        const manifestResp = await fetch(manifestUrl, { redirect: 'error', signal: combined.signal });
+        if (!manifestResp.ok) throw new Error(`manifest fetch failed for ${stop.venueId}`);
+        const manifest = (await manifestResp.json()) as {
+          brand?: string;
+          networks?: Array<{ name?: string; hocon?: string }>;
+          actions?: { bridge?: string };
+        };
+        if (!controller.isActive(run.runId)) {
+          throw new DOMException('Run cancelled', 'AbortError');
+        }
+        push({
+          source: 'adapter',
+          type: 'network_loaded',
+          origin: task.destinationOrigin,
+          network: manifest.networks?.[0]?.name,
+        });
+
+        const networkPath = manifest.networks?.[0]?.hocon || `./${stop.networkName}.network.json`;
+        const networkUrl = resolveSameOriginUrl(
+          networkPath,
+          task.destinationOrigin,
+          'Peer network URL',
+        );
+        const networkResp = await fetch(networkUrl, { redirect: 'error', signal: combined.signal });
+        if (!networkResp.ok) throw new Error(`network fetch failed for ${stop.venueId}`);
+        push({ source: 'adapter', type: 'peer_network_fetched', url: networkUrl });
+
+        if (!manifest.actions?.bridge) throw new Error(`No bridge declared for ${stop.venueId}`);
+        const bridgeUrl = resolveSameOriginUrl(
+          manifest.actions.bridge,
+          task.destinationOrigin,
+          'Peer bridge URL',
+        );
+        const client = new ActionBridgeClient(bridgeUrl, manifest.brand);
+        try {
+          await client.connect(combined.signal);
+          if (!controller.isActive(run.runId)) {
+            throw new DOMException('Run cancelled', 'AbortError');
+          }
+          push({
+            source: 'adapter',
+            type: 'bridge_connected',
+            origin: task.destinationOrigin,
+            bridgeUrl,
+          });
+          const catalog = (await client.request('catalog', {}, combined.signal)) as Array<{
+            name: string;
+          }>;
+          push({
+            source: 'adapter',
+            type: 'bridge_catalog',
+            actions: catalog.map((item) => item.name),
+          });
+
+          controller.setState(run.runId, 'running');
+          const rawSnapshot = await client.request(
+            'execute',
+            {
+              name: 'get_access_snapshot',
+              args: { venueId: stop.venueId },
+              requestId: `coord-${run.runId}-${stop.stopId}`,
+            },
+            combined.signal,
+          );
+
+          if (!controller.isActive(run.runId)) {
+            throw new DOMException('Run cancelled', 'AbortError');
+          }
+
+          // Capture structured action output before any LLM paraphrasing.
+          const captured = evidence.captureActionResult({
+            runId: run.runId,
+            action: 'get_access_snapshot',
+            origin: task.destinationOrigin,
+            result: rawSnapshot,
+            evaluationTime: input.evaluationTime,
+          });
+          push({
+            source: 'adapter',
+            type: 'typed_evidence_captured',
+            action: captured.action,
+            origin: captured.origin,
+            venueId: captured.venueId,
+            revision: captured.revision,
+          });
+
+          const assessments = evaluate(input.profile, captured.snapshot, input.evaluationTime);
+          push({
+            source: 'adapter',
+            type: 'local_assessment',
+            venueId: captured.venueId,
+            revision: captured.revision,
+            statuses: assessments.map((item) => ({
+              visitOptionId: item.visitOptionId,
+              status: item.status,
+            })),
+          });
+
+          results.push({
+            stopId: stop.stopId,
+            venueId: stop.venueId,
+            label: stop.label,
+            snapshot: captured.snapshot,
+            assessments,
+            fetchedAt,
+            etag: null,
+          });
+        } finally {
+          client.dispose();
+        }
+      }
+
+      controller.setState(run.runId, 'completed');
+      return results;
+    } catch (error) {
+      if (controller.state(run.runId) !== 'cancelled') {
+        controller.setState(run.runId, 'failed');
+      }
+      throw error;
+    } finally {
+      input.signal?.removeEventListener('abort', onOuterAbort);
+    }
+  })();
+
+  return {
+    runId: run.runId,
+    cancel: () => controller.cancel(run.runId),
+    done,
+  };
+}

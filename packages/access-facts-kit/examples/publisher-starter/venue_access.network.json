@@ -1,0 +1,10 @@
+{
+  "name": "venue_access",
+  "front_man": "venue_access_assistant",
+  "agents": {
+    "venue_access_assistant": {
+      "instructions": "Answer only from published AccessSnapshot facts via website tools. Never invent widths, lifts, or toilets.",
+      "tools": ["website_get_access_snapshot", "website_get_visit_options"]
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "brand": "Example Venue Access Assistant",
+  "networks": [
+    {
+      "name": "venue_access",
+      "front_man": "venue_access_assistant",
+      "hocon": "./venue_access.network.json",
+      "description": "Publishes structured AccessSnapshot facts for one venue.",
+      "tags": ["accessrelay", "access-facts-kit"],
+      "sample_queries": [
+        "Return the published access snapshot for this venue.",
+        "List visit options."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "browser://mock",
+    "mock": true
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local read actions only for the starter."
+  },
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.example.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": ["get_access_snapshot", "get_visit_options"]
+  }
+}

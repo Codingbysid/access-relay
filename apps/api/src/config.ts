@@ -1,0 +1,163 @@
+import { config as loadDotenv } from 'dotenv';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+loadDotenv({ path: resolve(root, '.env') });
+
+export type AppConfig = {
+  databaseUrl: string;
+  supabaseUrl: string;
+  supabasePublishableKey: string;
+  supabaseSecretKey: string;
+  supabaseJwtIssuer: string;
+  supabaseJwtAudience: string;
+  publicCoordinatorOrigin: string;
+  publicMuseumOrigin: string;
+  publicCafesOrigin: string;
+  allowTestAuth: boolean;
+  port: number;
+  host: string;
+  nodeEnv: string;
+  aiEnabled: boolean;
+  llmRouterBaseUrl: string;
+  llmRouterApiKey: string;
+  llmAllowedModels: string[];
+  aiGlobalDailyTokenLimit: number;
+  sessionSigningSecret: string;
+  inferenceMaxRunsPerSession: number;
+  inferenceMaxConcurrentPerSession: number;
+  inferenceMaxRequestBytes: number;
+  inferenceMaxOutputTokens: number;
+  inferenceDefaultReserveTokens: number;
+  inferenceMaxCallsPerRun: number;
+  inferenceMaxTokensPerRun: number;
+  demoSessionRateLimitMax: number;
+  demoSessionRateLimitWindowMs: number;
+};
+
+function required(name: string, env: NodeJS.ProcessEnv = process.env): string {
+  const value = env[name]?.trim();
+  if (!value) throw new Error(`Missing required environment variable ${name}.`);
+  return value;
+}
+
+function optional(name: string, fallback: string, env: NodeJS.ProcessEnv = process.env): string {
+  const value = env[name]?.trim();
+  return value && value.length > 0 ? value : fallback;
+}
+
+function optionalInt(name: string, fallback: number, env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative number.`);
+  }
+  return value;
+}
+
+function parseBool(name: string, fallback: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env[name]?.trim().toLowerCase();
+  if (!raw) return fallback;
+  if (raw === 'true' || raw === '1' || raw === 'yes') return true;
+  if (raw === 'false' || raw === '0' || raw === 'no') return false;
+  throw new Error(`${name} must be true or false.`);
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const nodeEnv = optional('NODE_ENV', 'development', env);
+  const allowTestAuth = env.ALLOW_TEST_AUTH === 'true';
+  if (allowTestAuth && nodeEnv === 'production') {
+    throw new Error('ALLOW_TEST_AUTH cannot be enabled when NODE_ENV=production.');
+  }
+
+  const llmAllowedModels = optional('LLM_ALLOWED_MODELS', 'gemini-2.5-flash', env)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const config: AppConfig = {
+    databaseUrl: required('DATABASE_URL', env),
+    supabaseUrl: required('SUPABASE_URL', env).replace(/\/$/, ''),
+    supabasePublishableKey: required('SUPABASE_PUBLISHABLE_KEY', env),
+    supabaseSecretKey: required('SUPABASE_SECRET_KEY', env),
+    supabaseJwtIssuer: required('SUPABASE_JWT_ISSUER', env),
+    supabaseJwtAudience: optional('SUPABASE_JWT_AUDIENCE', 'authenticated', env),
+    publicCoordinatorOrigin: optional('PUBLIC_COORDINATOR_ORIGIN', 'http://plan.localhost', env).replace(
+      /\/$/,
+      '',
+    ),
+    publicMuseumOrigin: optional('PUBLIC_MUSEUM_ORIGIN', 'http://museum.localhost', env).replace(/\/$/, ''),
+    publicCafesOrigin: optional('PUBLIC_CAFES_ORIGIN', 'http://cafes.localhost', env).replace(/\/$/, ''),
+    allowTestAuth,
+    port: Number(env.PORT ?? '8787'),
+    host: optional('HOST', '127.0.0.1', env),
+    nodeEnv,
+    aiEnabled: parseBool('AI_ENABLED', false, env),
+    llmRouterBaseUrl: optional('LLM_ROUTER_BASE_URL', '', env).replace(/\/$/, ''),
+    llmRouterApiKey: optional('LLM_ROUTER_API_KEY', '', env),
+    llmAllowedModels,
+    aiGlobalDailyTokenLimit: optionalInt('AI_GLOBAL_DAILY_TOKEN_LIMIT', 250_000, env),
+    sessionSigningSecret: optional('SESSION_SIGNING_SECRET', '', env),
+    inferenceMaxRunsPerSession: optionalInt('INFERENCE_MAX_RUNS_PER_SESSION', 3, env),
+    inferenceMaxConcurrentPerSession: optionalInt('INFERENCE_MAX_CONCURRENT_PER_SESSION', 2, env),
+    inferenceMaxRequestBytes: optionalInt('INFERENCE_MAX_REQUEST_BYTES', 64 * 1024, env),
+    inferenceMaxOutputTokens: optionalInt('INFERENCE_MAX_OUTPUT_TOKENS', 2048, env),
+    inferenceDefaultReserveTokens: optionalInt('INFERENCE_DEFAULT_RESERVE_TOKENS', 4_000, env),
+    inferenceMaxCallsPerRun: optionalInt('INFERENCE_MAX_CALLS_PER_RUN', 12, env),
+    inferenceMaxTokensPerRun: optionalInt('INFERENCE_MAX_TOKENS_PER_RUN', 12_000, env),
+    demoSessionRateLimitMax: optionalInt('DEMO_SESSION_RATE_LIMIT_MAX', 10, env),
+    demoSessionRateLimitWindowMs: optionalInt('DEMO_SESSION_RATE_LIMIT_WINDOW_MS', 60_000, env),
+  };
+
+  if (nodeEnv === 'production') {
+    assertProductionConfig(config);
+  }
+
+  return config;
+}
+
+/** Fail-fast production gates for secrets, mock auth, and localhost/.example origins. */
+export function assertProductionConfig(config: AppConfig): void {
+  const missing: string[] = [];
+  if (!config.sessionSigningSecret || config.sessionSigningSecret.length < 32) {
+    missing.push('SESSION_SIGNING_SECRET (>=32 chars)');
+  }
+  if (!config.llmRouterBaseUrl) missing.push('LLM_ROUTER_BASE_URL');
+  if (!config.llmRouterApiKey) missing.push('LLM_ROUTER_API_KEY');
+  if (config.llmAllowedModels.length === 0) missing.push('LLM_ALLOWED_MODELS');
+  if (missing.length) {
+    throw new Error(`Production config missing required funded-inference settings: ${missing.join(', ')}.`);
+  }
+  if (config.allowTestAuth) {
+    throw new Error('ALLOW_TEST_AUTH cannot be enabled in production.');
+  }
+
+  for (const [name, origin] of [
+    ['PUBLIC_COORDINATOR_ORIGIN', config.publicCoordinatorOrigin],
+    ['PUBLIC_MUSEUM_ORIGIN', config.publicMuseumOrigin],
+    ['PUBLIC_CAFES_ORIGIN', config.publicCafesOrigin],
+  ] as const) {
+    if (!origin.startsWith('https://')) {
+      throw new Error(`${name} must be https in production (got ${origin}).`);
+    }
+    if (/localhost|127\.0\.0\.1|\.example/i.test(origin)) {
+      throw new Error(`${name} must not use localhost or .example hosts in production.`);
+    }
+  }
+
+  if (/localhost|127\.0\.0\.1|\.example/i.test(config.llmRouterBaseUrl)) {
+    throw new Error('LLM_ROUTER_BASE_URL must not use localhost or .example hosts in production.');
+  }
+}
+
+export function isProductionDatabaseUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  if (lower.includes('localhost') || lower.includes('127.0.0.1')) return false;
+  if (lower.includes('accessrelay_dev') || lower.includes('accessrelay_test')) return false;
+  if (lower.includes('supabase.co') || lower.includes('neon.tech') || lower.includes('amazonaws.com')) {
+    return true;
+  }
+  return !(lower.includes('.local') || lower.includes('host.docker.internal'));
+}

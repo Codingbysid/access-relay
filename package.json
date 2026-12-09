@@ -1,0 +1,30 @@
+{
+  "name": "accessrelay",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "db:migrate": "pnpm --filter @accessrelay/api db:migrate",
+    "db:seed:demo": "pnpm --filter @accessrelay/api db:seed:demo",
+    "agents:build": "node scripts/agents-build.mjs",
+    "agents:check": "node scripts/agents-check.mjs",
+    "agents:serve": "node scripts/serve-origins.mjs",
+    "hosting:prepare": "node scripts/prepare-hosting.mjs",
+    "hosting:check": "node scripts/prepare-hosting.mjs --check",
+    "byok:proxy": "node scripts/gemini-byok-proxy.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "vitest run",
+    "test:integration": "vitest run tests/integration/ --config vitest.integration.config.ts",
+    "test:e2e": "playwright test",
+    "build": "pnpm -r build"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

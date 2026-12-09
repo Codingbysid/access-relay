@@ -1,0 +1,59 @@
+{
+  "repository": "https://github.com/cognizant-ai-labs/agentic-web",
+  "commit": "e56bedda9e6bd6df64532303e0faa45bf86a460e",
+  "spec": "MVP Profile 0.3",
+  "license": "Apache-2.0",
+  "retrieved": "2026-12-08",
+  "archiveSha256": "863746a6c87c26364a3e8ad4e6b28f448d3c910d37da679ae27dcc3b1fc035a8",
+  "patches": [
+    "vendor/patches/0001-abortable-remote-fetch.patch (applied at agents:build copy time to sites/*/runtime/remote.js; vendor/ tree stays pristine)",
+    "vendor/patches/0002-pause-deadline-during-consent.patch (applied at agents:build copy time to sites/*/runtime/engine.js; vendor/ tree stays pristine)",
+    "vendor/patches/0003-funded-session-bearer.patch (applied at agents:build copy time to sites/*/runtime/llm.js + engine.js; vendor/ tree stays pristine)"
+  ],
+  "files": [
+    {
+      "path": "vendor/agentic-web/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "vendor/agentic-web/docs/worldwide_agentic_web_mvp_spec.md",
+      "sha256": "050c86cd2b884127f00a09e94b31a9968bcc44da66d869f0f9730a3aaf383763"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/references/linking.md",
+      "sha256": "6ed00a19c85503008e33584389bd322a9fe501d6bde4c480767df1fa44cbe661"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/LICENSE.txt",
+      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/index.js",
+      "sha256": "2d363cc0b092719dd8502b3ec99be0f7b70dd391fbf9bd17d3945e15cadede7e"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/actions.js",
+      "sha256": "029ced78f75593a3b274dbed938c89a76dda09ca3df2502bbf54b0c93b29209f"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/remote.js",
+      "sha256": "2be37fcc67a1f18dea7013deae640a526400c3e1c1db7d9e021d672d8bf3193e"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/runner.js",
+      "sha256": "9138947736755fc14930b8f79a47663f8ee88981713a675ff5ff88cda55f3dc9"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/turn-control.js",
+      "sha256": "f291b4733b3b08860b3516f6feffca433b9d7b3939993aa626e9996ebe6eabca"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/llm.js",
+      "sha256": "a110afce7a67bec1085667031b53424ead4d11607e39ebdc25a36b1b81a15949"
+    },
+    {
+      "path": "vendor/agentic-web/skills/agentify-website/runtime/ui.js",
+      "sha256": "08e478e67119d14106873a949f9f564e217d125f9a83446adf518244588b4113"
+    }
+  ]
+}

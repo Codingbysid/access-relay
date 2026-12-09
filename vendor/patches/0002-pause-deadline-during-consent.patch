@@ -1,0 +1,24 @@
+--- a/skills/agentify-website/runtime/engine.js
++++ b/skills/agentify-website/runtime/engine.js
+@@ -382,7 +382,18 @@
+       resolveRemote: (ref, callChain, parentSpan) => self.resolveRemote(ref, callChain || chain, parentSpan, manifest),
+       resolveMcp: (ref, parentSpan) => self.resolveMcp(ref, parentSpan, slyData, manifest),
+       resolveLink: (ref, parentSpan) => self.resolveLink(ref, network, base, parentSpan),
+-      requestConsent: (info) => self.requestConsent(info),
++      // AccessRelay: the 90s composition deadline must not tick while a human
++      // reads the consent modal (awaiting_consent). Extend deadline by wait time.
++      requestConsent: async (info) => {
++        const started = Date.now();
++        try {
++          return await self.requestConsent(info);
++        } finally {
++          if (composition && Number.isFinite(composition.deadline)) {
++            const paused = Date.now() - started;
++            composition.deadline += paused;
++            composition.consentPausedMs = (composition.consentPausedMs || 0) + paused;
++          }
++        }
++      },
+       confirmWebsiteActions: (items) => self.onActionConfirm(items),
+       // LangChain.js AgentRunner intrinsic (neuro-san-web owns the loop)
+       // The bundled LangChain runner expects an HTTP OpenAI-compatible endpoint.

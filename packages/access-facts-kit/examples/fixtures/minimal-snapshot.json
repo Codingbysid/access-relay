@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "1.0",
+  "venueId": "kit-demo-venue",
+  "revision": 1,
+  "publishedAt": "2026-12-08T10:00:00.000Z",
+  "dataMode": "demo",
+  "timeZone": "UTC",
+  "pathInventoryComplete": true,
+  "nodes": [
+    { "id": "ent-1", "kind": "entrance" },
+    { "id": "gal-1", "kind": "gallery" },
+    { "id": "toi-1", "kind": "toilet" }
+  ],
+  "facts": [
+    {
+      "id": "w-seg-1",
+      "subjectId": "seg-1",
+      "property": "clear_width_cm",
+      "value": 100,
+      "unit": "cm",
+      "state": "known",
+      "basis": "demo",
+      "source": {
+        "url": "https://venue.example/access",
+        "label": "Kit demo access sheet",
+        "publisherRole": "operator"
+      },
+      "observedAt": "2026-12-08T10:00:00.000Z",
+      "validUntil": "2027-01-07T10:00:00.000Z"
+    },
+    {
+      "id": "s-seg-1",
+      "subjectId": "seg-1",
+      "property": "step_free",
+      "value": true,
+      "state": "known",
+      "basis": "demo",
+      "source": {
+        "url": "https://venue.example/access",
+        "label": "Kit demo access sheet",
+        "publisherRole": "operator"
+      },
+      "observedAt": "2026-12-08T10:00:00.000Z",
+      "validUntil": "2027-01-07T10:00:00.000Z"
+    },
+    {
+      "id": "w-seg-toi",
+      "subjectId": "seg-toi",
+      "property": "clear_width_cm",
+      "value": 95,
+      "unit": "cm",
+      "state": "known",
+      "basis": "demo",
+      "source": {
+        "url": "https://venue.example/access",
+        "label": "Kit demo access sheet",
+        "publisherRole": "operator"
+      },
+      "observedAt": "2026-12-08T10:00:00.000Z",
+      "validUntil": "2027-01-07T10:00:00.000Z"
+    },
+    {
+      "id": "s-seg-toi",
+      "subjectId": "seg-toi",
+      "property": "step_free",
+      "value": true,
+      "state": "known",
+      "basis": "demo",
+      "source": {
+        "url": "https://venue.example/access",
+        "label": "Kit demo access sheet",
+        "publisherRole": "operator"
+      },
+      "observedAt": "2026-12-08T10:00:00.000Z",
+      "validUntil": "2027-01-07T10:00:00.000Z"
+    },
+    {
+      "id": "f-toilet-present",
+      "subjectId": "toi-1",
+      "property": "toilet_present",
+      "value": true,
+      "state": "known",
+      "basis": "demo",
+      "source": {
+        "url": "https://venue.example/access",
+        "label": "Kit demo access sheet",
+        "publisherRole": "operator"
+      },
+      "observedAt": "2026-12-08T10:00:00.000Z",
+      "validUntil": "2027-01-07T10:00:00.000Z"
+    }
+  ],
+  "segments": [
+    {
+      "id": "seg-1",
+      "from": "ent-1",
+      "to": "gal-1",
+      "factIds": ["w-seg-1", "s-seg-1"]
+    },
+    {
+      "id": "seg-toi",
+      "from": "gal-1",
+      "to": "toi-1",
+      "factIds": ["w-seg-toi", "s-seg-toi"]
+    }
+  ],
+  "paths": [
+    {
+      "id": "p-main",
+      "from": "ent-1",
+      "to": "gal-1",
+      "segmentIds": ["seg-1"],
+      "factIds": []
+    },
+    {
+      "id": "p-toilet",
+      "from": "gal-1",
+      "to": "toi-1",
+      "segmentIds": ["seg-toi"],
+      "factIds": ["f-toilet-present"]
+    }
+  ],
+  "visitOptions": [
+    {
+      "id": "opt-main",
+      "label": "Main entrance",
+      "requiredPathIds": ["p-main", "p-toilet"],
+      "opensAt": "09:00",
+      "closesAt": "17:00"
+    }
+  ]
+}

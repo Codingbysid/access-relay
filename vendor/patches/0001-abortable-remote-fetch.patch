@@ -1,0 +1,58 @@
+--- a/skills/agentify-website/runtime/remote.js
++++ b/skills/agentify-website/runtime/remote.js
+@@ -3,17 +3,39 @@
+ // agent network (manifest + HOCON + coded-tool bundle) and make it runnable
+ // locally. This is the "fetch-and-run-locally" cross-origin composition model:
+ // there is no agent server — the caller's browser runs the peer's published files.
++
++const DEFAULT_ARTIFACT_TIMEOUT_MS = 10_000;
++
++function withTimeoutSignal(timeoutMs, outer) {
++  const controller = new AbortController();
++  const timer = setTimeout(() => {
++    controller.abort(new DOMException(`Artifact fetch timed out after ${timeoutMs}ms`, "TimeoutError"));
++  }, timeoutMs);
++  const onOuterAbort = () => controller.abort(outer?.reason);
++  if (outer) {
++    if (outer.aborted) onOuterAbort();
++    else outer.addEventListener("abort", onOuterAbort, { once: true });
++  }
++  return {
++    signal: controller.signal,
++    clear() {
++      clearTimeout(timer);
++      outer?.removeEventListener("abort", onOuterAbort);
++    },
++  };
++}
+ 
+-export async function fetchManifest(originUrl) {
++export async function fetchManifest(originUrl, { signal, timeoutMs = DEFAULT_ARTIFACT_TIMEOUT_MS } = {}) {
+   const base = originUrl.replace(/\/$/, "");
+   const url = `${base}/agent-manifest.json`;
+-  const resp = await fetch(url);
++  const gate = withTimeoutSignal(timeoutMs, signal);
++  let resp;
++  try {
++    resp = await fetch(url, { signal: gate.signal, redirect: "error" });
++  } finally {
++    gate.clear();
++  }
+   if (!resp.ok) throw new Error(`manifest fetch ${resp.status} for ${url}`);
+   const manifest = await resp.json();
+   return { manifest, base, url };
+ }
+ 
+-export async function fetchText(url) {
+-  const resp = await fetch(url);
++export async function fetchText(url, { signal, timeoutMs = DEFAULT_ARTIFACT_TIMEOUT_MS } = {}) {
++  const gate = withTimeoutSignal(timeoutMs, signal);
++  let resp;
++  try {
++    resp = await fetch(url, { signal: gate.signal, redirect: "error" });
++  } finally {
++    gate.clear();
++  }
+   if (!resp.ok) throw new Error(`fetch ${resp.status} for ${url}`);
+   return resp.text();
+ }

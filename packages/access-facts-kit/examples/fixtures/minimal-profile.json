@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0",
+  "requirements": [
+    { "id": "req-step", "kind": "step_free", "required": true },
+    { "id": "req-width", "kind": "min_clear_width_cm", "value": 85, "required": true },
+    { "id": "req-toilet", "kind": "toilet_feature", "feature": "present", "required": true }
+  ],
+  "visit": {
+    "startsAt": "2026-12-08T10:30:00.000Z",
+    "endsAt": "2026-12-08T12:00:00.000Z",
+    "timeZone": "UTC"
+  }
+}

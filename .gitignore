@@ -1,0 +1,12 @@
+node_modules/
+dist/
+sites/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+
+.cursor/
+artifacts/

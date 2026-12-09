@@ -1,0 +1,72 @@
+{
+  "brand": "AccessRelay Planner",
+  "networks": [
+    {
+      "name": "accessrelay_planner",
+      "front_man": "outing_coordinator",
+      "hocon": "./accessrelay_planner.network.json",
+      "description": "Collects published venue access facts from approved peer sites for local comparison.",
+      "tags": ["agentified-website", "accessrelay", "demo"],
+      "sample_queries": [
+        "Return published access facts for museum-demo for 2026-12-08.",
+        "Ask the museum site for its published access snapshot for museum-demo.",
+        "Ask the café site for cafe-riverside access facts for 2026-12-08."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://localhost:8081",
+    "http://127.0.0.1:8082"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "accessrelay_planner",
+    "front_man": "outing_coordinator",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d4e89"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "accessrelay_planner",
+        "front_man": "outing_coordinator",
+        "aliases": ["accessrelay_planner", "outing_coordinator"],
+        "url": "accessrelay_planner"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "evaluate_public_case"
+    ]
+  }
+}

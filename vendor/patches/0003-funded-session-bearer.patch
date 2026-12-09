@@ -1,0 +1,81 @@
+# AccessRelay patch 0003 — funded session bearer injection
+#
+# Applied at `pnpm agents:build` copy time to sites/*/runtime/{llm,engine}.js.
+# The vendor/ tree stays pristine.
+#
+# Behavior:
+# - When publisher_funded is active, mint a short-lived session via
+#   POST {api}/api/v1/demo/session and send Authorization: Bearer <token>
+#   ONLY on fetch to this LlmClient's baseUrl/chat/completions when that
+#   baseUrl path is /api/v1/inference/v1 (the funded gateway).
+# - Never attach the session bearer to peer venue origins, bridges, or
+#   arbitrary fetches — peer composition uses separate fetch paths without
+#   this Authorization header.
+
+--- a/skills/agentify-website/runtime/llm.js
++++ b/skills/agentify-website/runtime/llm.js
+@@ -52,14 +52,45 @@
+ // Authorization.
+
+ export class LlmClient {
+-  constructor({ baseUrl, apiKey, trace, mock, publisherFunded }) {
++  constructor({ baseUrl, apiKey, trace, mock, publisherFunded, fundedSessionFetcher }) {
+     this.baseUrl = (baseUrl || "").replace(/\/$/, "");
+     this.trace = trace;
+     this.mock = !!mock;
+     // A publisher-funded router is paid for by the site. It needs no key and
+     // never receives the visitor's.
+     this.publisherFunded = !!publisherFunded;
+     this.apiKey = this.publisherFunded ? "" : apiKey || "";
++    // AccessRelay patch 0003: optional session mint for funded gateway only.
++    this.fundedSessionFetcher = typeof fundedSessionFetcher === "function" ? fundedSessionFetcher : null;
++    this.fundedSessionToken = "";
++  }
++
++  /** True only for the AccessRelay Fastify funded inference base path. */
++  isFundedInferenceBase() {
++    try {
++      const path = new URL(this.baseUrl).pathname.replace(/\/$/, "");
++      return path.endsWith("/api/v1/inference/v1");
++    } catch {
++      return false;
++    }
++  }
++
++  async authorizationHeader() {
++    if (this.publisherFunded && this.isFundedInferenceBase() && this.fundedSessionFetcher) {
++      if (!this.fundedSessionToken) {
++        this.fundedSessionToken = await this.fundedSessionFetcher();
++      }
++      if (this.fundedSessionToken) return { Authorization: `Bearer ${this.fundedSessionToken}` };
++      return {};
++    }
++    if (this.apiKey) return { Authorization: `Bearer ${this.apiKey}` };
++    return {};
+   }
+
+   // messages: [{role, content, tool_calls?, tool_call_id?, name?}]
+@@ -116,10 +147,11 @@
+         return result;
+       }
+       const headers = {
+         "Content-Type": "application/json",
+-        ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
++        ...(await this.authorizationHeader()),
+       };
+
+--- a/skills/agentify-website/runtime/engine.js
++++ b/skills/agentify-website/runtime/engine.js
+@@ -244,7 +244,11 @@
+       publisherFunded = selected.publisherFunded;
+     }
+     // A publisher-funded router gets no visitor key, even when one is saved.
+-    const llm = new LlmClient({ baseUrl: routerBase, apiKey: publisherFunded ? "" : this.byokKey, trace: this.trace, mock, publisherFunded });
++    const llm = new LlmClient({
++      baseUrl: routerBase,
++      apiKey: publisherFunded ? "" : this.byokKey,
++      trace: this.trace, mock, publisherFunded,
++      fundedSessionFetcher: publisherFunded ? () => this.ensureFundedSessionToken(routerBase) : null,
++    });
+     return { network, bundleUrl, integrity, llm, hoconUrl, validation };
+   }

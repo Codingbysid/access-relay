@@ -1,4 +1,5 @@
-# Cloud Run image for AccessRelay Fastify API (venue data + funded inference gateway).
+# Prefer the repo-root Dockerfile for Cloud Run continuous deploy.
+# Kept for explicit `docker build -f apps/api/Dockerfile .` from the monorepo root.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 RUN corepack enable

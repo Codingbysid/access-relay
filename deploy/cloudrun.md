@@ -58,7 +58,7 @@ export REGION=YOUR_REGION
 export IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/accessrelay/api:latest"
 
 # From repo root
-gcloud builds submit --tag "$IMAGE" -f apps/api/Dockerfile .
+gcloud builds submit --tag "$IMAGE" .
 
 gcloud run deploy accessrelay-api \
   --image "$IMAGE" \

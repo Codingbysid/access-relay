@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { evaluate } from '@accessrelay/access-engine';
 import type { PublicResearchTask } from '@accessrelay/agent-adapter';
-import { RequirementsForm } from './components/RequirementsForm.js';
 import { EvidenceCard } from './components/EvidenceCard.js';
+import { RequirementsForm } from './components/RequirementsForm.js';
+import { StatusBadge } from './components/StatusBadge.js';
 import { compareStopEvidence } from './lib/compare.js';
-import {
-  buildStops,
-  CAFE_BRANCH_OPTIONS,
-  MUSEUM_ORIGIN,
-  type CafeBranchId,
-} from './lib/config.js';
+import { buildStops, MUSEUM_ORIGIN, type CafeBranchId } from './lib/config.js';
 import { buildItineraryExport, downloadJson, downloadTextReport } from './lib/export.js';
 import { fundedChatSmoke, mintFundedSession, type FundedSession } from './lib/funded.js';
 import { loadStopsViaPeerBridge, type PeerLoadHandle } from './lib/peer-fetch.js';
@@ -46,12 +42,13 @@ export function App() {
   const [selectedCafeId, setSelectedCafeId] = useState<CafeBranchId>('cafe-riverside');
   const [evidence, setEvidence] = useState<StopEvidence[]>([]);
   const [previousEvidence, setPreviousEvidence] = useState<StopEvidence[]>([]);
+  const [diffDismissed, setDiffDismissed] = useState(false);
   const [lastEvaluatedAt, setLastEvaluatedAt] = useState<string>(() => new Date().toISOString());
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState(
-    'Idle. Load venue information through consent-gated peer bridges.',
+    'Ready. Requirements stay local until you approve each venue origin.',
   );
   const [consentPrompt, setConsentPrompt] = useState<ConsentPromptState | null>(null);
   const [rememberOrigin, setRememberOrigin] = useState(false);
@@ -79,6 +76,11 @@ export function App() {
       })
       .filter((item): item is StopComparison => Boolean(item));
   }, [previousEvidence, evidence]);
+
+  const revisionChanges = useMemo(
+    () => comparisons.filter((item) => item.beforeRevision !== item.afterRevision),
+    [comparisons],
+  );
 
   // Re-evaluate already-loaded snapshots locally whenever requirements or visit fields change.
   useEffect(() => {
@@ -186,6 +188,7 @@ export function App() {
     activeLoad.current?.cancel();
     setBusy(true);
     setError(null);
+    setDiffDismissed(false);
     setEvents([]);
     setStatusMessage(mode === 'refresh' ? 'Refreshing via peer bridges…' : 'Loading via peer bridges…');
     const evaluationTime = new Date().toISOString();
@@ -315,35 +318,114 @@ export function App() {
   }
 
   return (
-    <div className="page">
+    <div>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
 
-      <header className="hero">
-        <p className="eyebrow">Demonstration planner</p>
-        <h1>AccessRelay</h1>
-        <p className="lede">
-          Requirements stay private. Venue facts load only after exact-origin consent through the
-          peer action bridge.
-        </p>
+      <header className="top-bar">
+        <div className="top-bar__inner">
+          <div className="top-bar__brand">
+            <span className="brand-mark" aria-hidden="true">
+              AR
+            </span>
+            <div>
+              <span className="brand-title">AccessRelay</span>
+              <span className="brand-tagline">
+                Plan with access facts published by the venues themselves.
+              </span>
+            </div>
+          </div>
+
+          <nav className="top-bar__nav" aria-label="Workspace navigation">
+            <a className="nav-tab nav-tab--active" href="#main-content">
+              Plan outing
+            </a>
+            <a
+              className="nav-tab"
+              href={`${MUSEUM_ORIGIN}/staff/`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Venue staff
+            </a>
+          </nav>
+
+          <div className="privacy-pill">
+            <span aria-hidden="true">🔒</span>
+            <span>
+              <strong>Private by design</strong> · Requirements stay in your browser
+            </span>
+          </div>
+        </div>
       </header>
+
+      <div className="action-bar">
+        <div className="action-bar__inner">
+          <p className="status-indicator" role="status" aria-live="polite">
+            <span className={`status-dot${busy ? ' status-dot--busy' : ''}`} aria-hidden="true" />
+            <span>{statusMessage}</span>
+          </p>
+
+          <div className="action-bar__buttons">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy || evidence.length === 0 || Boolean(visitError)}
+              onClick={() => void loadStops('refresh')}
+            >
+              Refresh venue info
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={evidence.length === 0}
+              onClick={() => exportItinerary('json')}
+            >
+              Export JSON
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={evidence.length === 0}
+              onClick={() => exportItinerary('report')}
+            >
+              Export TXT
+            </button>
+            {busy ? (
+              <button type="button" className="btn-secondary" onClick={cancelActiveRun}>
+                Cancel run
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={busy || Boolean(visitError)}
+              onClick={() => void loadStops('initial')}
+            >
+              Plan outing →
+            </button>
+          </div>
+        </div>
+      </div>
 
       {consentPrompt ? (
         <div className="modal-backdrop">
           <section
             ref={consentDialogRef}
-            className="panel consent"
+            className="consent"
             aria-labelledby="consent-heading"
             role="dialog"
             aria-modal="true"
           >
             <h2 id="consent-heading">Contact another origin?</h2>
-            <p>
-              Exact origin: <strong>{consentPrompt.task.destinationOrigin}</strong>
+            <p className="sidebar-lede">
+              Only the public venue ID and visit date below are sent. Your wheelchair measurements and
+              toilet needs stay in this browser tab.
             </p>
+            <span className="consent-origin">{consentPrompt.task.destinationOrigin}</span>
             <pre>{JSON.stringify(consentPrompt.task, null, 2)}</pre>
-            <label className="req-enable">
+            <label className="consent-checkbox">
               <input
                 type="checkbox"
                 checked={rememberOrigin}
@@ -351,184 +433,178 @@ export function App() {
               />
               <span>Allow this origin for this session (in-memory only; cleared on tab close)</span>
             </label>
-            <div className="actions">
+            <div className="consent-actions">
               <button
                 ref={denyButtonRef}
                 type="button"
-                className="secondary-button"
+                className="btn-secondary"
                 onClick={() => resolveConsent(false)}
               >
                 Deny
               </button>
-              <button type="button" onClick={() => resolveConsent(true)}>
-                Allow
+              <button type="button" className="btn-primary" onClick={() => resolveConsent(true)}>
+                Allow &amp; fetch facts
               </button>
             </div>
           </section>
         </div>
       ) : null}
 
-      <main id="main-content" tabIndex={-1}>
-        <p className="travel-notice" role="note">
-          Travel between venues is not checked.
-        </p>
+      <main id="main-content" tabIndex={-1} className="workspace">
+        <div className="planner-layout">
+          <aside className="sidebar" aria-label="Access requirements">
+            <RequirementsForm
+              drafts={drafts}
+              visit={visit}
+              visitError={visitError}
+              selectedCafeId={selectedCafeId}
+              busy={busy}
+              onCafeChange={setSelectedCafeId}
+              onDraftsChange={setDrafts}
+              onVisitChange={setVisit}
+            />
+          </aside>
 
-        <RequirementsForm
-          drafts={drafts}
-          visit={visit}
-          visitError={visitError}
-          onDraftsChange={setDrafts}
-          onVisitChange={setVisit}
-        />
-
-        <section className="panel" aria-labelledby="itinerary-heading">
-          <h2 id="itinerary-heading">Two-stop itinerary</h2>
-          <label className="branch-select">
-            Café branch
-            <select
-              value={selectedCafeId}
-              disabled={busy}
-              onChange={(event) => setSelectedCafeId(event.target.value as CafeBranchId)}
-            >
-              {CAFE_BRANCH_OPTIONS.map((branch) => (
-                <option key={branch.venueId} value={branch.venueId}>
-                  {branch.label} ({branch.venueId})
-                </option>
-              ))}
-            </select>
-          </label>
-          <ol className="itinerary">
-            {stops.map((stop, index) => {
-              const loaded = evidence.find((item) => item.stopId === stop.stopId);
-              return (
-                <li key={stop.stopId}>
-                  <strong>
-                    Stop {index + 1}: {stop.label}
-                  </strong>
-                  <span className="muted">
-                    {' '}
-                    ({stop.venueId} · {stop.destinationOrigin}
-                    {loaded ? ` · revision ${loaded.snapshot.revision}` : ''})
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="actions">
-            <button
-              type="button"
-              disabled={busy || Boolean(visitError)}
-              onClick={() => void loadStops('initial')}
-            >
-              Load venue information
-            </button>
-            <button
-              type="button"
-              disabled={busy || evidence.length === 0 || Boolean(visitError)}
-              onClick={() => void loadStops('refresh')}
-            >
-              Refresh venue information
-            </button>
-            <button type="button" disabled={!busy} onClick={cancelActiveRun}>
-              Cancel run
-            </button>
-            <a className="text-link" href={`${MUSEUM_ORIGIN}/staff/`} target="_blank" rel="noreferrer">
-              Open museum staff editor
-            </a>
-          </div>
-          <p className="status" role="status" aria-live="polite">
-            {statusMessage}
-          </p>
-          {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </section>
-
-        <section className="panel" aria-labelledby="funded-heading">
-          <h2 id="funded-heading">Funded inference gateway</h2>
-          <p className="lede">
-            Mints a short-lived session for this origin and streams through the server inference
-            gateway. Deterministic venue checks keep working if AI is disabled.
-          </p>
-          <div className="actions">
-            <button type="button" onClick={() => void runFundedSmoke()}>
-              Live funded-gateway check
-            </button>
-          </div>
-          <p className="status" role="status" aria-live="polite">
-            {fundedStatus}
-            {fundedSession ? ` · session ${fundedSession.sessionId.slice(0, 8)}…` : ''}
-          </p>
-        </section>
-
-        <section className="panel" aria-labelledby="evidence-heading">
-          <h2 id="evidence-heading">Evidence</h2>
-          {evidence.length === 0 ? (
-            <p className="lede">No snapshots loaded yet.</p>
-          ) : (
-            <div className="evidence-stack">
-              {evidence.map((item) => (
-                <EvidenceCard
-                  key={item.stopId}
-                  evidence={item}
-                  comparison={comparisons.find((entry) => entry.stopId === item.stopId)}
-                />
-              ))}
+          <section aria-labelledby="itinerary-heading">
+            <div className="itinerary-header">
+              <div>
+                <p className="eyebrow tabular-nums">
+                  {visit.date} · {visit.startTime}–{visit.endTime} · {visit.timeZone}
+                </p>
+                <h1 id="itinerary-heading" className="itinerary-title">
+                  Your two-stop itinerary
+                </h1>
+                <p className="itinerary-meta">
+                  Compare venue-published facts against your requirements with clear provenance.
+                </p>
+              </div>
+              <div className="legend-row" aria-label="Status legend">
+                <StatusBadge status="meets" />
+                <StatusBadge status="conflicts" />
+                <StatusBadge status="unknown" />
+              </div>
             </div>
-          )}
-          {previousEvidence.length > 0 ? (
-            <p className="muted">
-              Previous revisions kept for comparison:{' '}
-              {previousEvidence.map((item) => `${item.venueId} r${item.snapshot.revision}`).join(', ')}.
+
+            <p className="travel-notice" role="note">
+              <span aria-hidden="true">ℹ</span>
+              <span>
+                <strong>Travel between venues is not checked.</strong> Check pavements, crossings,
+                distance, and transport separately.
+              </span>
             </p>
-          ) : null}
-        </section>
 
-        <section className="panel" aria-labelledby="questions-heading">
-          <h2 id="questions-heading">Draft confirmation questions</h2>
-          <p className="lede">
-            These stay local drafts for unknowns. AccessRelay does not send them to venues or models
-            automatically.
-          </p>
-          {draftedQuestions.length === 0 ? (
-            <p className="muted">No unknown checks right now.</p>
-          ) : (
-            <ul className="questions">
-              {draftedQuestions.map((item) => (
-                <li key={item.id}>
-                  <span className="status status-unknown">draft</span> {item.question}
-                  <div className="muted">
-                    {item.venueId} · revision {item.revision} · {item.visitOptionId} · facts{' '}
-                    {item.factIds.join(', ') || 'none'}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+            {error ? (
+              <p className="inline-error" role="alert" style={{ marginBottom: '1rem' }}>
+                {error}
+              </p>
+            ) : null}
 
-        <section className="panel" aria-labelledby="trace-heading">
-          <h2 id="trace-heading">Sanitized run events</h2>
-          <pre id="trace-log">{events.length ? JSON.stringify(events, null, 2) : 'No run yet.'}</pre>
-        </section>
+            {!diffDismissed && revisionChanges.length > 0 ? (
+              <div className="diff-banner" role="status">
+                <div>
+                  <p className="diff-banner__eyebrow">Venue update found</p>
+                  {revisionChanges.map((diff) => (
+                    <p key={diff.stopId}>
+                      <strong>{diff.venueId}</strong> updated from Revision {diff.beforeRevision} →
+                      Revision {diff.afterRevision}.
+                      {diff.changedFactIds.length
+                        ? ` Changed facts: ${diff.changedFactIds.join(', ')}.`
+                        : ''}
+                    </p>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  aria-label="Dismiss venue update notice"
+                  onClick={() => setDiffDismissed(true)}
+                >
+                  ✕
+                </button>
+              </div>
+            ) : null}
 
-        <section className="panel" aria-labelledby="export-heading">
-          <h2 id="export-heading">Local export</h2>
-          <p className="lede">
-            Download evidence, revisions, warnings, and timestamps. Requirement free-text and credentials
-            are redacted.
-          </p>
-          <div className="actions">
-            <button type="button" disabled={evidence.length === 0} onClick={() => exportItinerary('json')}>
-              Export JSON
-            </button>
-            <button type="button" disabled={evidence.length === 0} onClick={() => exportItinerary('report')}>
-              Export text report
-            </button>
-          </div>
-        </section>
+            <ol className="itinerary">
+              {stops.map((stop, index) => {
+                const loaded = evidence.find((item) => item.stopId === stop.stopId);
+                const stopQuestions = draftedQuestions.filter((q) => q.stopId === stop.stopId);
+                return (
+                  <li key={stop.stopId} className="itinerary-item">
+                    {loaded ? (
+                      <EvidenceCard
+                        stopNumber={index + 1}
+                        eyebrow={index === 0 ? 'Stop 1 · Culture' : 'Stop 2 · Café'}
+                        originLabel={stop.destinationOrigin}
+                        evidence={loaded}
+                        comparison={comparisons.find((entry) => entry.stopId === stop.stopId)}
+                        questions={stopQuestions}
+                      />
+                    ) : (
+                      <div className="stop-placeholder-card">
+                        <div className="evidence-toggle">
+                          <div className="stop-title-group">
+                            <span className="stop-number stop-number--muted" aria-hidden="true">
+                              {index + 1}
+                            </span>
+                            <div>
+                              <span className="stop-eyebrow">
+                                {index === 0 ? 'Stop 1 · Culture' : 'Stop 2 · Café'}
+                              </span>
+                              <span className="stop-name">{stop.label}</span>
+                              <span className="stop-sub">
+                                {stop.venueId} · {stop.destinationOrigin}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="rev-pill">Not loaded yet</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {index === 0 ? (
+                      <div className="stop-connector" aria-hidden="true">
+                        <span className="connector-pill">Travel not checked</span>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+
+            <div className="secondary-stack">
+              <section className="card gateway-card" aria-labelledby="funded-heading">
+                <div>
+                  <h2 id="funded-heading">Funded inference gateway</h2>
+                  <p>
+                    {fundedStatus}
+                    {fundedSession ? ` · session ${fundedSession.sessionId.slice(0, 8)}…` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => void runFundedSmoke()}
+                >
+                  Live funded-gateway check
+                </button>
+              </section>
+
+              <details className="activity-drawer">
+                <summary>
+                  <span>Agent activity ({events.length} sanitized events)</span>
+                  <span className="stop-sub">See how this plan was checked</span>
+                </summary>
+                <pre id="trace-log">
+                  {events.length ? JSON.stringify(events, null, 2) : 'No run yet.'}
+                </pre>
+              </details>
+            </div>
+
+            <p className="privacy-footer">
+              Checks happen locally in your browser. Your needs are never sent to venues.
+            </p>
+          </section>
+        </div>
       </main>
     </div>
   );

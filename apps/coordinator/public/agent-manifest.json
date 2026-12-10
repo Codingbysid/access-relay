@@ -6,7 +6,11 @@
       "front_man": "outing_coordinator",
       "hocon": "./accessrelay_planner.network.json",
       "description": "Collects published venue access facts from approved peer sites for local comparison.",
-      "tags": ["agentified-website", "accessrelay", "demo"],
+      "tags": [
+        "agentified-website",
+        "accessrelay",
+        "demo"
+      ],
       "sample_queries": [
         "Return published access facts for museum-demo for 2026-12-08.",
         "Ask the museum site for its published access snapshot for museum-demo.",
@@ -15,9 +19,10 @@
     }
   ],
   "llm_router": {
-    "base_url": "https://api.otari.ai/api/v1",
+    "base_url": "http://127.0.0.1:8787/api/v1/inference/v1",
     "mock": false,
-    "byok_router": "https://api.otari.ai/api/v1"
+    "publisher_funded": true,
+    "byok_router": "http://127.0.0.1:8790/v1"
   },
   "allowed_peers": [
     "http://localhost:8081",
@@ -44,7 +49,10 @@
       {
         "network": "accessrelay_planner",
         "front_man": "outing_coordinator",
-        "aliases": ["accessrelay_planner", "outing_coordinator"],
+        "aliases": [
+          "accessrelay_planner",
+          "outing_coordinator"
+        ],
         "url": "accessrelay_planner"
       }
     ],

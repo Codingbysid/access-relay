@@ -9,6 +9,9 @@ AccessRelay is an open-source application for the Open Agentic Web Challenge. It
 - **Coordinator planner:** [coordinator-peach.vercel.app](https://coordinator-peach.vercel.app)
 - **Museum origin & staff editor:** [museum-five-sable.vercel.app/staff](https://museum-five-sable.vercel.app/staff)
 - **Café publisher origin:** [cafes-steel.vercel.app](https://cafes-steel.vercel.app)
+- **Venue & Funded Inference API (Cloud Run):** [access-relay-962205274260.asia-south1.run.app](https://access-relay-962205274260.asia-south1.run.app/api/v1/health/live) ([sample public snapshot](https://access-relay-962205274260.asia-south1.run.app/api/v1/venues/museum-demo/snapshot))
+
+> **Demo data notice:** All live venues (`museum-demo`, `cafe-riverside`, `cafe-market`) are demonstration publishers operated for this prototype rather than independently audited physical venues.
 
 ## How It Works
 
@@ -70,7 +73,16 @@ Missing information always remains **unknown**. AccessRelay does not infer doorw
    pnpm agents:serve
    ```
 
-## Verification Commands
+## Verification & Current Test Status
+
+Latest verified workspace results:
+
+- `pnpm typecheck` — **7/7** workspace packages/apps pass (`tsc --noEmit`)
+- `pnpm test` — **100/100** Vitest unit tests pass across **16** files
+- `pnpm test:integration` — **22/22** PostgreSQL integration tests pass across **2** files
+- `pnpm test:e2e` — **3/3** Chromium Playwright E2E tests pass (`tests/e2e/coordinator.spec.ts`)
+- `pnpm agents:check` — **11/11** vendored upstream checksums matched; **3** runtime patches verified
+- `pnpm build` — **7/7** workspace builds pass
 
 ```bash
 pnpm typecheck          # Type-check all workspace packages and apps
@@ -80,6 +92,26 @@ pnpm test:integration   # PostgreSQL integration tests (API + funded inference g
 pnpm test:e2e           # Playwright browser E2E suite (apps/coordinator)
 pnpm agents:check       # Verify vendored upstream checksums, patches, and built site artifacts
 pnpm build              # Build all workspace libraries and apps
+```
+
+## Access Facts Kit Quickstart (`packages/access-facts-kit`)
+
+Use `@accessrelay/access-facts-kit` standalone to validate snapshots and run deterministic three-state checks:
+
+```ts
+import { evaluate, validateAccessSnapshot, validateRequirementProfile } from '@accessrelay/access-facts-kit';
+
+const snap = validateAccessSnapshot(snapshotJson);
+const req = validateRequirementProfile(profileJson);
+if (!snap.ok || !req.ok) throw new Error('Invalid contracts');
+
+const assessments = evaluate(req.value, snap.value, new Date().toISOString());
+```
+
+Run the bundled example:
+
+```bash
+pnpm --filter @accessrelay/access-facts-kit example:evaluate
 ```
 
 ## Public Interoperability Surface

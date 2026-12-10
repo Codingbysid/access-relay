@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { StaffSignIn } from './components/StaffSignIn.js';
 import {
   fetchPublicSnapshot,
   liftFactValue,
@@ -18,25 +19,26 @@ import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase.js';
 
 const DEFAULT_TEST_SUBJECT = 'seed-museum-publisher';
 const IS_DEV = import.meta.env.DEV;
+const PLANNER_URL = 'https://coordinator-peach.vercel.app';
 
 export function App() {
   const supabase = getSupabaseClient();
   const supabaseConfigured = isSupabaseConfigured();
 
   const [session, setSession] = useState<Session | null>(null);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [devAuthEnabled, setDevAuthEnabled] = useState(false);
   const [testSubject, setTestSubject] = useState(DEFAULT_TEST_SUBJECT);
 
   const [snapshot, setSnapshot] = useState<PublicSnapshot | null>(null);
-  const [liftStatus, setLiftStatusState] = useState<'operational' | 'unavailable'>('unavailable');
+  const [liftStatus, setLiftStatusState] = useState<'operational' | 'unavailable'>('operational');
   const [mainWidthCm, setMainWidthCm] = useState<string>('90');
   const [sideWidthCm, setSideWidthCm] = useState<string>('100');
   const [changeSummary, setChangeSummary] = useState<string>(
-    'Updated lift status and entrance measurements.',
+    'Main lift out of service; ground-floor route remains open.',
   );
 
   const [busy, setBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [status, setStatus] = useState('Idle.');
   const [error, setError] = useState<string | null>(null);
   const [lastPublish, setLastPublish] = useState<PublishResponse | null>(null);
@@ -65,7 +67,7 @@ export function App() {
       setSnapshot(next);
       const currentLift = liftFactValue(next);
       if (currentLift === 'operational' || currentLift === 'unavailable') {
-        setLiftStatusState(currentLift === 'operational' ? 'unavailable' : 'operational');
+        setLiftStatusState(currentLift);
       }
       const mainCm = readFactNumber(next, 'w-seg-main');
       const sideCm = readFactNumber(next, 'w-seg-side');
@@ -90,35 +92,36 @@ export function App() {
     if (session?.access_token) {
       return { mode: 'bearer', token: session.access_token };
     }
-    if (IS_DEV) {
+    if (IS_DEV && devAuthEnabled) {
       return { mode: 'test', subject: testSubject.trim() || DEFAULT_TEST_SUBJECT };
     }
     return null;
   }
 
-  async function signInWithPassword(event: FormEvent) {
-    event.preventDefault();
+  async function handleSignIn(email: string, password: string) {
     if (!supabase) return;
     setBusy(true);
-    setError(null);
+    setAuthError(null);
     try {
       const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+        email,
         password,
       });
       if (signInError) throw signInError;
-      setPassword('');
       setStatus('Signed in via Supabase Auth.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('Sign-in failed.');
+      setAuthError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   }
 
   async function signOut() {
-    if (!supabase) return;
+    setDevAuthEnabled(false);
+    if (!supabase) {
+      setStatus('Signed out of local dev auth.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -186,193 +189,324 @@ export function App() {
     }
   }
 
-  const canPublish = Boolean(activeCredential());
+  const credential = activeCredential();
+
+  if (!credential) {
+    const devSection = IS_DEV ? (
+      <div className="dev-auth-box">
+        <p className="dev-auth-box__title">Local development only (not in production)</p>
+        <div className="dev-auth-box__row">
+          <label className="sr-only" htmlFor="dev-subject">
+            Development staff subject
+          </label>
+          <input
+            id="dev-subject"
+            type="text"
+            value={testSubject}
+            onChange={(event) => setTestSubject(event.target.value)}
+            placeholder="seed-museum-publisher"
+          />
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setDevAuthEnabled(true)}
+          >
+            Continue with dev subject
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+    return (
+      <StaffSignIn
+        onSignIn={handleSignIn}
+        plannerUrl={PLANNER_URL}
+        error={authError}
+        loading={busy}
+        supabaseConfigured={supabaseConfigured}
+        devSection={devSection}
+      />
+    );
+  }
+
+  const previewLiftClass =
+    liftStatus === 'operational' ? 'badge badge--meets' : 'badge badge--conflicts';
+  const previewLiftLabel =
+    liftStatus === 'operational' ? '✓ Operational' : '✕ Conflicts with step-free route';
 
   return (
-    <div className="page">
+    <div>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
 
-      <header className="hero">
-        <p className="eyebrow">Museum origin · staff editor</p>
-        <h1>AccessRelay</h1>
-        <p className="lede">
-          Publish server-backed access revisions for <code>{VENUE_ID}</code>. Changes update the
-          public snapshot consumed by coordinator peer bridges.
-        </p>
+      <header className="top-bar">
+        <div className="top-bar__inner">
+          <div className="top-bar__brand">
+            <span className="brand-mark" aria-hidden="true">
+              AR
+            </span>
+            <div>
+              <span className="brand-title">AccessRelay</span>
+              <span className="brand-tagline">Plan with published access facts.</span>
+            </div>
+          </div>
+
+          <nav className="top-bar__nav" aria-label="Workspace navigation">
+            <a className="nav-tab" href={PLANNER_URL}>
+              Plan outing
+            </a>
+            <a className="nav-tab nav-tab--active" href="#main-content">
+              Venue staff
+            </a>
+          </nav>
+
+          <div className="top-bar__right">
+            <span className="privacy-pill">
+              <span aria-hidden="true">🔒</span>
+              <span>
+                <strong>Private by design</strong> · Requirements stay in your browser
+              </span>
+            </span>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+        </div>
       </header>
 
-      <main id="main-content" tabIndex={-1}>
-        <section className="panel" aria-labelledby="auth-heading">
-          <h2 id="auth-heading">Staff authentication</h2>
-          {supabaseConfigured ? (
-            session ? (
+      <main id="main-content" tabIndex={-1} className="workspace">
+        <div className="editor-header">
+          <div>
+            <p className="eyebrow">Venue access editor</p>
+            <h1 className="editor-title">{VENUE_ID}</h1>
+            <p className="editor-subtitle">
+              Keep public access information clear, specific, and current.
+              {session?.user.email ? ` Signed in as ${session.user.email}.` : ''}
+            </p>
+          </div>
+
+          {snapshot ? (
+            <div className="live-status">
+              <span className="badge badge--meets">✓ Live</span>
               <div>
-                <p className="status-line">
-                  Signed in as <strong>{session.user.email ?? session.user.id}</strong>.
-                </p>
-                <div className="actions">
-                  <button type="button" disabled={busy} onClick={() => void signOut()}>
-                    Sign out
-                  </button>
+                <div className="live-status__rev tabular-nums">
+                  Published: Revision {snapshot.revision}
+                </div>
+                <div className="live-status__time tabular-nums">
+                  Updated {snapshot.publishedAt}
+                  {lastPublish ? ` · last publish → r${lastPublish.revision}` : ''}
                 </div>
               </div>
-            ) : (
-              <form onSubmit={(event) => void signInWithPassword(event)}>
-                <label>
-                  Staff email
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    disabled={busy}
-                    autoComplete="username"
-                  />
-                </label>
-                <label>
-                  Password
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    disabled={busy}
-                    autoComplete="current-password"
-                  />
-                </label>
-                <div className="actions">
-                  <button type="submit" disabled={busy}>
-                    Sign in
-                  </button>
-                </div>
-              </form>
-            )
-          ) : !IS_DEV ? (
-            <p className="error" role="alert">
-              Supabase authentication is not configured for this build (missing{' '}
-              <code>VITE_SUPABASE_URL</code> or <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>).
-            </p>
-          ) : (
-            <p className="muted">
-              Supabase browser env vars are not set; using local development test auth below.
-            </p>
-          )}
-
-          {IS_DEV && !session ? (
-            <label>
-              Development staff subject (local test auth only)
-              <input
-                type="text"
-                value={testSubject}
-                onChange={(event) => setTestSubject(event.target.value)}
-                disabled={busy}
-                autoComplete="username"
-              />
-            </label>
+            </div>
           ) : null}
-        </section>
+        </div>
 
-        <section className="panel" aria-labelledby="editor-heading">
-          <h2 id="editor-heading">Access facts editor</h2>
-          <p className="lede">
-            Update lift operational status (<code>f-lift-main</code>) and entrance clear widths, then
-            save and publish a new immutable revision.
-          </p>
-
-          <form onSubmit={(event) => void publishChanges(event)}>
-            <fieldset className="radio-group">
-              <legend>Main lift status (f-lift-main)</legend>
-              <label className="inline-choice">
-                <input
-                  type="radio"
-                  name="lift-status"
-                  value="operational"
-                  checked={liftStatus === 'operational'}
-                  disabled={busy}
-                  onChange={() => setLiftStatusState('operational')}
-                />
-                <span>Operational</span>
-              </label>
-              <label className="inline-choice">
-                <input
-                  type="radio"
-                  name="lift-status"
-                  value="unavailable"
-                  checked={liftStatus === 'unavailable'}
-                  disabled={busy}
-                  onChange={() => setLiftStatusState('unavailable')}
-                />
-                <span>Unavailable</span>
-              </label>
-            </fieldset>
-
-            <div className="width-grid">
-              <label>
-                Main entrance clear width (cm · w-seg-main)
-                <input
-                  type="number"
-                  min={40}
-                  max={300}
-                  step={1}
-                  value={mainWidthCm}
-                  disabled={busy}
-                  onChange={(event) => setMainWidthCm(event.target.value)}
-                />
-              </label>
-              <label>
-                Side entrance clear width (cm · w-seg-side)
-                <input
-                  type="number"
-                  min={40}
-                  max={300}
-                  step={1}
-                  value={sideWidthCm}
-                  disabled={busy}
-                  onChange={(event) => setSideWidthCm(event.target.value)}
-                />
-              </label>
+        <div className="editor-layout">
+          <section className="card" aria-labelledby="editor-heading">
+            <div className="card-head">
+              <div>
+                <h2 id="editor-heading" className="card-title">
+                  Update access facts
+                </h2>
+                <p className="card-desc">
+                  Changes become public when you publish a new immutable revision.
+                </p>
+              </div>
+              <span className="status-chip">{busy ? 'Saving…' : 'Ready'}</span>
             </div>
 
-            <label>
-              Change summary
-              <input
-                type="text"
-                required
-                value={changeSummary}
-                disabled={busy}
-                onChange={(event) => setChangeSummary(event.target.value)}
-              />
-            </label>
+            <form onSubmit={(event) => void publishChanges(event)}>
+              <fieldset className="editor-section">
+                <legend className="section-label-row">
+                  <span>Main lift status (f-lift-main)</span>
+                  <span className="muted-tag">Required</span>
+                </legend>
 
-            <div className="actions">
-              <button type="submit" disabled={busy || !canPublish}>
-                Publish revision
-              </button>
-              <button type="button" disabled={busy} onClick={() => void reloadSnapshot()}>
+                <div className="radio-cards">
+                  <label
+                    className={`radio-card${
+                      liftStatus === 'operational' ? ' radio-card--operational' : ''
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="lift-status"
+                      value="operational"
+                      checked={liftStatus === 'operational'}
+                      disabled={busy}
+                      onChange={() => setLiftStatusState('operational')}
+                    />
+                    <span className="radio-card__icon" aria-hidden="true">
+                      ✓
+                    </span>
+                    <div>
+                      <span className="radio-card__title">Operational</span>
+                      <span className="radio-card__sub">Available for visitors</span>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`radio-card${
+                      liftStatus === 'unavailable' ? ' radio-card--unavailable' : ''
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="lift-status"
+                      value="unavailable"
+                      checked={liftStatus === 'unavailable'}
+                      disabled={busy}
+                      onChange={() => setLiftStatusState('unavailable')}
+                    />
+                    <span className="radio-card__icon" aria-hidden="true">
+                      ✕
+                    </span>
+                    <div>
+                      <span className="radio-card__title">Unavailable</span>
+                      <span className="radio-card__sub">Not currently in service</span>
+                    </div>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset className="editor-section">
+                <legend className="section-label-row">
+                  <span>Doorway widths</span>
+                  <span className="muted-tag">Clear opening in centimetres</span>
+                </legend>
+
+                <div className="width-grid">
+                  <div className="width-box">
+                    <label htmlFor="main-width-cm">Main entrance (w-seg-main)</label>
+                    <div className="input-with-unit">
+                      <input
+                        id="main-width-cm"
+                        type="number"
+                        min={40}
+                        max={300}
+                        step={1}
+                        value={mainWidthCm}
+                        disabled={busy}
+                        onChange={(event) => setMainWidthCm(event.target.value)}
+                      />
+                      <span className="input-unit" aria-hidden="true">
+                        cm
+                      </span>
+                    </div>
+                    <span className="field-hint">Measured at narrowest point</span>
+                  </div>
+
+                  <div className="width-box">
+                    <label htmlFor="side-width-cm">Side entrance (w-seg-side)</label>
+                    <div className="input-with-unit">
+                      <input
+                        id="side-width-cm"
+                        type="number"
+                        min={40}
+                        max={300}
+                        step={1}
+                        value={sideWidthCm}
+                        disabled={busy}
+                        onChange={(event) => setSideWidthCm(event.target.value)}
+                      />
+                      <span className="input-unit" aria-hidden="true">
+                        cm
+                      </span>
+                    </div>
+                    <span className="field-hint">Measured at narrowest point</span>
+                  </div>
+                </div>
+              </fieldset>
+
+              <div className="editor-section">
+                <label className="field-label" htmlFor="change-summary">
+                  Change summary
+                </label>
+                <textarea
+                  id="change-summary"
+                  required
+                  value={changeSummary}
+                  disabled={busy}
+                  onChange={(event) => setChangeSummary(event.target.value)}
+                />
+                <p className="field-hint">
+                  Briefly tell visitors what changed and which alternatives remain available.
+                </p>
+              </div>
+
+              {error ? (
+                <div className="inline-error" role="alert">
+                  {error}
+                </div>
+              ) : null}
+
+              <p className="status-line" role="status" aria-live="polite">
+                {status}
+              </p>
+
+              <div className="editor-footer">
+                <span className="field-hint">ⓘ This creates a permanent public snapshot.</span>
+                <button type="submit" className="btn-primary" disabled={busy}>
+                  {busy ? 'Publishing…' : 'Save & publish new revision →'}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <aside className="editor-sidebar" aria-label="Public preview and publishing guidance">
+            <section className="card" aria-labelledby="preview-heading">
+              <p className="eyebrow">Public preview</p>
+              <h2 id="preview-heading" className="preview-title">
+                What visitors will see
+              </h2>
+
+              <dl className="preview-list">
+                <div className="preview-row">
+                  <dt>Main lift</dt>
+                  <dd>
+                    <span className={previewLiftClass}>{previewLiftLabel}</span>
+                  </dd>
+                </div>
+                <div className="preview-row">
+                  <dt>Main entrance</dt>
+                  <dd className="tabular-nums">{mainWidthCm || '—'} cm</dd>
+                </div>
+                <div className="preview-row">
+                  <dt>Side entrance</dt>
+                  <dd className="tabular-nums">{sideWidthCm || '—'} cm</dd>
+                </div>
+              </dl>
+
+              <button
+                type="button"
+                className="btn-secondary btn-full"
+                disabled={busy}
+                onClick={() => void reloadSnapshot()}
+              >
                 Reload public snapshot
               </button>
-            </div>
-          </form>
 
-          <p className="status-line" role="status" aria-live="polite">
-            {status}
-          </p>
-          {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {snapshot ? (
-            <p className="meta">
-              Current public revision <strong>{snapshot.revision}</strong> · lift={' '}
-              <strong>{liftFactValue(snapshot)}</strong>
-              {lastPublish ? ` · last publish → r${lastPublish.revision}` : ''}
-            </p>
-          ) : null}
-          <pre id="log">{log}</pre>
-        </section>
+              <details className="raw-preview">
+                <summary>View raw snapshot JSON</summary>
+                <pre id="log">{log}</pre>
+              </details>
+            </section>
+
+            <section className="guidance-card" aria-labelledby="guidance-heading">
+              <p className="guidance-icon" aria-hidden="true">
+                ⓘ
+              </p>
+              <h2 id="guidance-heading" className="guidance-title">
+                Be precise, not promising
+              </h2>
+              <p className="guidance-body">
+                Publish measurements and observed facts. Visitors decide whether those facts match
+                their own requirements.
+              </p>
+            </section>
+          </aside>
+        </div>
       </main>
     </div>
   );

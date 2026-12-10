@@ -1,15 +1,34 @@
 import type { CheckStatus } from '@accessrelay/contracts';
 
-const LABELS: Record<CheckStatus, string> = {
-  meets: 'Meets stated requirements',
-  conflicts: 'Conflicts with a requirement',
-  unknown: 'Needs confirmation',
+const STATUS_META: Record<
+  CheckStatus,
+  { label: string; icon: string; className: string }
+> = {
+  meets: {
+    label: 'Meets stated requirements',
+    icon: '✓',
+    className: 'badge badge--meets',
+  },
+  conflicts: {
+    label: 'Conflicts with a requirement',
+    icon: '✕',
+    className: 'badge badge--conflicts',
+  },
+  unknown: {
+    label: 'Needs confirmation',
+    icon: '!',
+    className: 'badge badge--unknown',
+  },
 };
 
 export function StatusBadge({ status }: { status: CheckStatus }) {
+  const meta = STATUS_META[status];
   return (
-    <span className={`status status-${status}`} data-status={status}>
-      {LABELS[status]}
+    <span className={meta.className} data-status={status}>
+      <span aria-hidden="true" className="badge__icon">
+        {meta.icon}
+      </span>
+      <span>{meta.label}</span>
     </span>
   );
 }

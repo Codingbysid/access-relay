@@ -204,14 +204,13 @@ function buildMockBridgeHtml(snapshot: unknown): string {
 }
 
 async function readConfiguredOrigins(page: import('@playwright/test').Page) {
-  const stopItems = page.locator('.itinerary li');
-  await expect(stopItems).toHaveCount(2);
-  const stop1Text = (await stopItems.nth(0).textContent()) ?? '';
-  const stop2Text = (await stopItems.nth(1).textContent()) ?? '';
+  const stop1Text = (await page.locator('.stop-readonly').textContent()) ?? '';
+  const cafeOptionText =
+    (await page.getByLabel('2 · Café branch').locator('option:checked').textContent()) ?? '';
   const museumMatch = /\(museum-demo\s*·\s*(https?:\/\/[^)\s]+)/.exec(stop1Text);
-  const cafeMatch = /\(cafe-[a-z-]+\s*·\s*(https?:\/\/[^)\s]+)/.exec(stop2Text);
+  const cafeMatch = /\(cafe-[a-z-]+\s*·\s*(https?:\/\/[^)\s]+)/.exec(cafeOptionText);
   if (!museumMatch?.[1] || !cafeMatch?.[1]) {
-    throw new Error(`Could not extract origins from itinerary: "${stop1Text}" / "${stop2Text}"`);
+    throw new Error(`Could not extract origins: "${stop1Text}" / "${cafeOptionText}"`);
   }
   return { museumOrigin: museumMatch[1], cafeOrigin: cafeMatch[1] };
 }
@@ -226,19 +225,19 @@ test.describe('AccessRelay Coordinator E2E', () => {
     await expect(skipLink).toBeAttached();
     await expect(page.locator('main#main-content')).toHaveCount(1);
 
-    const cafeSelect = page.getByLabel('Café branch');
+    const cafeSelect = page.getByLabel('2 · Café branch');
     await expect(cafeSelect).toBeVisible();
     await cafeSelect.selectOption('cafe-market');
-    await expect(page.locator('.itinerary')).toContainText('Market Café (cafe-market');
+    await expect(page.locator('.itinerary')).toContainText('Market Café');
 
-    const loadButton = page.getByRole('button', { name: 'Load venue information' });
+    const loadButton = page.getByRole('button', { name: /Plan outing/i });
     await expect(loadButton).toBeEnabled();
 
-    await page.getByLabel('Ends').fill('09:00');
+    await page.getByLabel('End time').fill('09:00');
     await expect(page.getByRole('alert')).toContainText('End time must be after start time.');
     await expect(loadButton).toBeDisabled();
 
-    await page.getByLabel('Ends').fill('12:00');
+    await page.getByLabel('End time').fill('12:00');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(loadButton).toBeEnabled();
   });
@@ -259,7 +258,7 @@ test.describe('AccessRelay Coordinator E2E', () => {
       return route.abort();
     });
 
-    const loadButton = page.getByRole('button', { name: 'Load venue information' });
+    const loadButton = page.getByRole('button', { name: /Plan outing/i });
     await loadButton.click();
 
     const dialog = page.getByRole('dialog');
@@ -327,11 +326,11 @@ test.describe('AccessRelay Coordinator E2E', () => {
 
     await page.route(`${cafeOrigin}/**`, (route) => route.abort());
 
-    await page.getByRole('button', { name: 'Load venue information' }).click();
+    await page.getByRole('button', { name: /Plan outing/i }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText(museumOrigin);
-    await dialog.getByRole('button', { name: 'Allow' }).click();
+    await dialog.getByRole('button', { name: /Allow/i }).click();
 
     await expect(dialog).toContainText(cafeOrigin);
     await dialog.getByRole('button', { name: 'Deny' }).click();
@@ -340,18 +339,21 @@ test.describe('AccessRelay Coordinator E2E', () => {
     const evidenceCard = page.locator('.evidence-card').first();
     await expect(evidenceCard).toBeVisible();
     await expect(evidenceCard).toContainText('Supported by published facts');
+    await expect(evidenceCard).toContainText('Meets stated requirements');
     await expect(evidenceCard).not.toContainText('WIDTH_BELOW_REQUIREMENT');
 
     const requestsAfterLoad = museumRequests;
     expect(requestsAfterLoad).toBe(3);
 
     // Local re-evaluation when increasing minimum clear width above museum's 90/100 cm widths.
-    const widthInput = page.getByLabel('cm');
+    const widthInput = page.getByLabel('Minimum clear doorway width (cm)');
     await widthInput.fill('120');
 
     await expect(evidenceCard).toContainText('Clear width is below your required minimum');
+    await expect(evidenceCard).toContainText('Conflicts with a requirement');
     expect(museumRequests).toBe(requestsAfterLoad);
 
+    await page.locator('.activity-drawer summary').click();
     const traceText = (await page.locator('#trace-log').textContent()) ?? '';
     expect(traceText).toContain('typed_evidence_captured');
     expect(traceText).not.toContain('Authorization');

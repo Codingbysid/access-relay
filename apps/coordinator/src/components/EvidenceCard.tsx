@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import type { ReasonCode } from '@accessrelay/contracts';
-import type { StopComparison, StopEvidence } from '../types.js';
+import type { CheckStatus, ReasonCode } from '@accessrelay/contracts';
+import type { DraftConfirmationQuestion, StopComparison, StopEvidence } from '../types.js';
 import { StatusBadge } from './StatusBadge.js';
 import { meetingAlternatives, overallStatus } from '../lib/compare.js';
 
@@ -15,7 +15,20 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   UNSUPPORTED_REQUIREMENT: 'Not automatically assessed',
   PATH_INCOMPLETE: 'Published route inventory is incomplete',
   OUTSIDE_OPENING_INTERVAL: 'Visit window is outside opening hours',
-  FUTURE_STATUS_UNCONFIRMED: 'Future lift status is unconfirmed and needs reconfirmation near your visit',
+  FUTURE_STATUS_UNCONFIRMED:
+    'Future lift status is unconfirmed and needs reconfirmation near your visit',
+};
+
+const SHORT_STATUS: Record<CheckStatus, string> = {
+  meets: 'MEETS',
+  conflicts: 'CONFLICT',
+  unknown: 'UNKNOWN',
+};
+
+const STATUS_ICON: Record<CheckStatus, string> = {
+  meets: '✓',
+  conflicts: '✕',
+  unknown: '!',
 };
 
 function formatRequirementLabel(requirementId: string): string {
@@ -37,12 +50,24 @@ function formatRequirementLabel(requirementId: string): string {
 }
 
 type Props = {
+  stopNumber: number;
+  eyebrow: string;
+  originLabel: string;
   evidence: StopEvidence;
   comparison?: StopComparison;
+  questions: DraftConfirmationQuestion[];
 };
 
-export function EvidenceCard({ evidence, comparison }: Props) {
+export function EvidenceCard({
+  stopNumber,
+  eyebrow,
+  originLabel,
+  evidence,
+  comparison,
+  questions,
+}: Props) {
   const [open, setOpen] = useState(true);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const panelId = useId();
   const status = overallStatus(evidence.assessments);
   const changed = Boolean(
@@ -52,6 +77,17 @@ export function EvidenceCard({ evidence, comparison }: Props) {
         comparison.beforeRevision !== comparison.afterRevision),
   );
   const alternatives = meetingAlternatives(evidence.assessments);
+  const recommendedId = alternatives[0]?.visitOptionId;
+
+  async function copyQuestion(id: string, text: string) {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
+    } catch {
+      // Clipboard may be restricted in non-HTTPS or headless contexts.
+    }
+  }
 
   return (
     <article className={`evidence-card${changed ? ' evidence-changed' : ''}`}>
@@ -63,21 +99,35 @@ export function EvidenceCard({ evidence, comparison }: Props) {
           aria-controls={panelId}
           onClick={() => setOpen((value) => !value)}
         >
-          <span>
-            {evidence.label}
-            <span className="muted"> · {evidence.venueId}</span>
-          </span>
-          <StatusBadge status={status} />
+          <div className="stop-title-group">
+            <span className="stop-number" aria-hidden="true">
+              {stopNumber}
+            </span>
+            <div>
+              <span className="stop-eyebrow">{eyebrow}</span>
+              <span className="stop-name">{evidence.label}</span>
+              <span className="stop-sub">
+                {evidence.venueId} · {originLabel}
+              </span>
+            </div>
+          </div>
+          <div className="stop-header-right">
+            <span className="rev-pill tabular-nums">Rev {evidence.snapshot.revision}</span>
+            <StatusBadge status={status} />
+            <span className="chevron" aria-hidden="true">
+              {open ? '▲' : '▼'}
+            </span>
+          </div>
         </button>
       </header>
 
       {changed && comparison ? (
         <p className="change-callout" role="status">
-          Before/after: revision {comparison.beforeRevision} → {comparison.afterRevision}. Changed
-          options: {comparison.changedVisitOptionIds.join(', ') || 'none'}. Changed facts:{' '}
+          Revision {comparison.beforeRevision} → {comparison.afterRevision}. Changed options:{' '}
+          {comparison.changedVisitOptionIds.join(', ') || 'none'}. Changed facts:{' '}
           {comparison.changedFactIds.join(', ') || 'none'}.
           {alternatives.length
-            ? ` Ground-floor or other meeting alternative available: ${alternatives
+            ? ` Alternative meeting requirements: ${alternatives
                 .map((item) => {
                   const option = evidence.snapshot.visitOptions.find(
                     (entry) => entry.id === item.visitOptionId,
@@ -86,43 +136,79 @@ export function EvidenceCard({ evidence, comparison }: Props) {
                 })
                 .join(', ')}.`
             : status === 'conflicts' || status === 'unknown'
-              ? ' No meeting alternative in this snapshot; plan is incomplete or conflicting.'
+              ? ' No meeting alternative in this snapshot.'
               : ''}
         </p>
       ) : null}
 
       {open ? (
         <div id={panelId} className="evidence-body">
-          <p className="meta">
-            Snapshot revision <strong>{evidence.snapshot.revision}</strong> published{' '}
-            {evidence.snapshot.publishedAt}. Evaluated {evidence.fetchedAt}.
+          <p className="meta-line">
+            Published {evidence.snapshot.publishedAt} · Evaluated {evidence.fetchedAt} ·{' '}
+            {evidence.snapshot.dataMode === 'demo' ? 'Demo data' : 'Operator-reported'}
           </p>
+
           {evidence.assessments.map((assessment) => {
             const highlighted = comparison?.changedVisitOptionIds.includes(assessment.visitOptionId);
+            const isRecommended = recommendedId === assessment.visitOptionId;
             const option = evidence.snapshot.visitOptions.find(
               (item) => item.id === assessment.visitOptionId,
             );
             return (
               <section
                 key={assessment.visitOptionId}
-                className={`option-block${highlighted ? ' option-changed' : ''}`}
+                className={`option-block${isRecommended ? ' option-recommended' : ''}${
+                  highlighted ? ' option-changed' : ''
+                }`}
               >
-                <h3>
-                  {option?.label ?? assessment.visitOptionId}{' '}
+                {isRecommended ? (
+                  <span className="recommended-tag">✦ Recommended alternative</span>
+                ) : null}
+                <div className="option-head">
+                  <h3>{option?.label ?? assessment.visitOptionId}</h3>
                   <StatusBadge status={assessment.status} />
-                </h3>
-                <ul>
+                </div>
+
+                <ul className="check-list">
                   {assessment.checks.map((check) => (
-                    <li key={`${assessment.visitOptionId}-${check.requirementId}`}>
-                      <StatusBadge status={check.status} />{' '}
-                      <strong>{formatRequirementLabel(check.requirementId)}</strong>:{' '}
-                      {REASON_LABELS[check.reasonCode] ?? check.reasonCode}
-                      {check.factIds.length ? ` (facts: ${check.factIds.join(', ')})` : ''}
+                    <li
+                      key={`${assessment.visitOptionId}-${check.requirementId}`}
+                      className="check-row"
+                    >
+                      <div className="check-row__left">
+                        <span
+                          className={`check-icon check-icon--${check.status}`}
+                          aria-hidden="true"
+                        >
+                          {STATUS_ICON[check.status]}
+                        </span>
+                        <div>
+                          <div className="check-title">
+                            {formatRequirementLabel(check.requirementId)}
+                          </div>
+                          <div className="check-desc">
+                            {REASON_LABELS[check.reasonCode] ?? check.reasonCode}
+                          </div>
+                          {check.factIds.length ? (
+                            <div className="fact-chips">
+                              {check.factIds.map((factId) => (
+                                <span key={factId} className="fact-chip">
+                                  {factId}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                      <span className={`status-tag status-tag--${check.status}`}>
+                        {SHORT_STATUS[check.status]}
+                      </span>
                     </li>
                   ))}
                 </ul>
+
                 {assessment.limitations.length ? (
-                  <ul className="limitations">
+                  <ul className="limitations-bar">
                     {assessment.limitations.map((item) => (
                       <li key={item}>{item}</li>
                     ))}
@@ -131,6 +217,25 @@ export function EvidenceCard({ evidence, comparison }: Props) {
               </section>
             );
           })}
+
+          {questions.map((item) => (
+            <div key={item.id} className="question-callout">
+              <div>
+                <p className="question-callout__eyebrow">Drafted confirmation question</p>
+                <p className="question-callout__text">{item.question}</p>
+                <p className="question-callout__note">
+                  For you to ask · never sent automatically ({item.visitOptionId})
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => void copyQuestion(item.id, item.question)}
+              >
+                {copiedId === item.id ? 'Copied ✓' : 'Copy question'}
+              </button>
+            </div>
+          ))}
         </div>
       ) : null}
     </article>

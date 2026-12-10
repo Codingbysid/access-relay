@@ -1,3 +1,5 @@
+# Keep Docker context small, but do NOT exclude workspace package.json files
+# (pnpm install --frozen-lockfile needs the full workspace).
 node_modules
 **/node_modules
 **/dist
@@ -10,12 +12,24 @@ artifacts
 **/.env.*
 !.env.example
 *.tsbuildinfo
-apps/coordinator
-apps/venue-site
-packages/access-facts-kit
-packages/runtime-patches
+
+# Heavy trees not needed to build/run the API
 vendor
 networks
 docs
 deploy
 tests
+scripts
+packages/runtime-patches
+
+# App/package sources not needed for API image (package.json files are still included)
+apps/coordinator/**
+!apps/coordinator/package.json
+apps/venue-site/**
+!apps/venue-site/package.json
+packages/access-engine/**
+!packages/access-engine/package.json
+packages/agent-adapter/**
+!packages/agent-adapter/package.json
+packages/access-facts-kit/**
+!packages/access-facts-kit/package.json

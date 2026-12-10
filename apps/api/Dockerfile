@@ -1,13 +1,16 @@
 # Prefer the repo-root Dockerfile for Cloud Run continuous deploy.
-# Kept for explicit `docker build -f apps/api/Dockerfile .` from the monorepo root.
+# Kept so `docker build -f apps/api/Dockerfile .` still works from the monorepo root.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/api/package.json apps/api/
+COPY apps/coordinator/package.json apps/coordinator/
+COPY apps/venue-site/package.json apps/venue-site/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/access-engine/package.json packages/access-engine/
 COPY packages/agent-adapter/package.json packages/agent-adapter/
+COPY packages/access-facts-kit/package.json packages/access-facts-kit/
 RUN pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./
 COPY packages/contracts packages/contracts
@@ -22,11 +25,17 @@ ENV NODE_ENV=production
 RUN corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/api/package.json apps/api/
+COPY apps/coordinator/package.json apps/coordinator/
+COPY apps/venue-site/package.json apps/venue-site/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/access-engine/package.json packages/access-engine/
+COPY packages/agent-adapter/package.json packages/agent-adapter/
+COPY packages/access-facts-kit/package.json packages/access-facts-kit/
 RUN pnpm install --frozen-lockfile --prod --filter @accessrelay/api...
 COPY --from=build /app/packages/contracts/dist packages/contracts/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/db db
+COPY --from=build /app/packages/contracts/package.json packages/contracts/package.json
 RUN chown -R node:node /app
 USER node
 EXPOSE 8080

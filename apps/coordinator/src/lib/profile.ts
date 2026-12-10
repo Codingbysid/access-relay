@@ -80,6 +80,18 @@ export function validateVisitFields(visit: {
   return null;
 }
 
+export function validateRequirementDrafts(drafts: RequirementDraft[]): string | null {
+  for (const draft of drafts) {
+    if (!draft.enabled) continue;
+    if (draft.kind === 'min_clear_width_cm') {
+      if (draft.value === undefined || !Number.isFinite(draft.value) || draft.value <= 0) {
+        return 'Enter a positive clear doorway width in cm.';
+      }
+    }
+  }
+  return null;
+}
+
 export function buildProfile(
   drafts: RequirementDraft[],
   visit: { date: string; startTime: string; endTime: string; timeZone: string },

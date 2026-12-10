@@ -13,6 +13,7 @@ type Props = {
   drafts: RequirementDraft[];
   visit: VisitFields;
   visitError?: string | null;
+  draftError?: string | null;
   selectedCafeId: CafeBranchId;
   busy?: boolean;
   onCafeChange: (next: CafeBranchId) => void;
@@ -24,6 +25,7 @@ export function RequirementsForm({
   drafts,
   visit,
   visitError,
+  draftError,
   selectedCafeId,
   busy = false,
   onCafeChange,
@@ -166,14 +168,24 @@ export function RequirementsForm({
                 min={60}
                 max={200}
                 aria-label="Minimum clear doorway width (cm)"
-                value={widthDraft.value ?? 85}
+                aria-invalid={Boolean(draftError)}
+                aria-describedby={draftError ? 'draft-width-error' : undefined}
+                value={widthDraft.value ?? ''}
                 disabled={!widthDraft.enabled}
-                onChange={(event) => update(widthDraft.id, { value: Number(event.target.value) })}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  update(widthDraft.id, { value: raw === '' ? undefined : Number(raw) });
+                }}
               />
               <span className="input-unit" aria-hidden="true">
                 cm
               </span>
             </div>
+            {draftError ? (
+              <p id="draft-width-error" className="inline-error" role="alert">
+                {draftError}
+              </p>
+            ) : null}
           </div>
         ) : null}
 

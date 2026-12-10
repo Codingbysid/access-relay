@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { todayLocalDate, validateVisitFields } from './profile.js';
+import { todayLocalDate, validateRequirementDrafts, validateVisitFields } from './profile.js';
 
 describe('todayLocalDate', () => {
   it('formats local YYYY-MM-DD', () => {
@@ -58,5 +58,26 @@ describe('validateVisitFields', () => {
         timeZone: 'Mars/Olympus',
       }),
     ).toMatch(/valid IANA time zone/i);
+  });
+});
+
+describe('validateRequirementDrafts', () => {
+  it('flags missing or non-positive enabled width requirements', () => {
+    expect(
+      validateRequirementDrafts([
+        { id: 'req-width', kind: 'min_clear_width_cm', required: true, value: undefined, enabled: true },
+      ]),
+    ).toMatch(/positive clear doorway width/i);
+    expect(
+      validateRequirementDrafts([
+        { id: 'req-width', kind: 'min_clear_width_cm', required: true, value: 0, enabled: true },
+      ]),
+    ).toMatch(/positive clear doorway width/i);
+    expect(
+      validateRequirementDrafts([
+        { id: 'req-width', kind: 'min_clear_width_cm', required: true, value: undefined, enabled: false },
+        { id: 'req-width-ok', kind: 'min_clear_width_cm', required: true, value: 85, enabled: true },
+      ]),
+    ).toBeNull();
   });
 });

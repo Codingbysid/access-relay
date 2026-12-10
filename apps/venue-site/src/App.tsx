@@ -38,6 +38,7 @@ export function App() {
   );
 
   const [busy, setBusy] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [status, setStatus] = useState('Idle.');
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export function App() {
 
   async function handleSignIn(email: string, password: string) {
     if (!supabase) return;
-    setBusy(true);
+    setAuthBusy(true);
     setAuthError(null);
     try {
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -112,7 +113,7 @@ export function App() {
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      setAuthBusy(false);
     }
   }
 
@@ -222,7 +223,7 @@ export function App() {
         onSignIn={handleSignIn}
         plannerUrl={PLANNER_URL}
         error={authError}
-        loading={busy}
+        loading={authBusy}
         supabaseConfigured={supabaseConfigured}
         devSection={devSection}
       />

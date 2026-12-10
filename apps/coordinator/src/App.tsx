@@ -13,6 +13,7 @@ import {
   buildProfile,
   DEFAULT_REQUIREMENT_DRAFTS,
   todayLocalDate,
+  validateRequirementDrafts,
   validateVisitFields,
 } from './lib/profile.js';
 import { draftConfirmationQuestions } from './lib/questions.js';
@@ -64,6 +65,8 @@ export function App() {
 
   const stops = useMemo(() => buildStops(selectedCafeId), [selectedCafeId]);
   const visitError = useMemo(() => validateVisitFields(visit), [visit]);
+  const draftError = useMemo(() => validateRequirementDrafts(drafts), [drafts]);
+  const formError = visitError ?? draftError;
   const profile = useMemo(() => buildProfile(drafts, visit), [drafts, visit]);
   const draftedQuestions = useMemo(() => draftConfirmationQuestions(evidence), [evidence]);
 
@@ -84,7 +87,7 @@ export function App() {
 
   // Re-evaluate already-loaded snapshots locally whenever requirements or visit fields change.
   useEffect(() => {
-    if (visitError) return;
+    if (formError) return;
     const evalTime = new Date().toISOString();
     setLastEvaluatedAt(evalTime);
     setEvidence((prev) =>
@@ -103,7 +106,7 @@ export function App() {
             assessments: evaluate(profile, item.snapshot, evalTime),
           })),
     );
-  }, [profile, visitError]);
+  }, [profile, formError]);
 
   const resolveConsent = useCallback(
     (allowed: boolean) => {
@@ -178,8 +181,8 @@ export function App() {
   }
 
   async function loadStops(mode: 'initial' | 'refresh') {
-    if (visitError) {
-      setError(visitError);
+    if (formError) {
+      setError(formError);
       return;
     }
     if (document.activeElement instanceof HTMLElement) {
@@ -371,7 +374,7 @@ export function App() {
             <button
               type="button"
               className="btn-secondary"
-              disabled={busy || evidence.length === 0 || Boolean(visitError)}
+              disabled={busy || evidence.length === 0 || Boolean(formError)}
               onClick={() => void loadStops('refresh')}
             >
               Refresh venue info
@@ -400,7 +403,7 @@ export function App() {
             <button
               type="button"
               className="btn-primary"
-              disabled={busy || Boolean(visitError)}
+              disabled={busy || Boolean(formError)}
               onClick={() => void loadStops('initial')}
             >
               Plan outing →
@@ -457,6 +460,7 @@ export function App() {
               drafts={drafts}
               visit={visit}
               visitError={visitError}
+              draftError={draftError}
               selectedCafeId={selectedCafeId}
               busy={busy}
               onCafeChange={setSelectedCafeId}

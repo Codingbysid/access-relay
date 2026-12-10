@@ -345,9 +345,12 @@ test.describe('AccessRelay Coordinator E2E', () => {
     const requestsAfterLoad = museumRequests;
     expect(requestsAfterLoad).toBe(3);
 
-    // Local re-evaluation when increasing minimum clear width above museum's 90/100 cm widths.
+    // Clearing width input should show inline error without crashing React, then recover on 120.
     const widthInput = page.getByLabel('Minimum clear doorway width (cm)');
+    await widthInput.fill('');
+    await expect(page.getByRole('alert')).toContainText('Enter a positive clear doorway width in cm.');
     await widthInput.fill('120');
+    await expect(page.getByRole('alert')).toHaveCount(0);
 
     await expect(evidenceCard).toContainText('Clear width is below your required minimum');
     await expect(evidenceCard).toContainText('Conflicts with a requirement');

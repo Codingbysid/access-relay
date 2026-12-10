@@ -96,7 +96,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = optional('NODE_ENV', 'development', env);
   const allowTestAuth = env.ALLOW_TEST_AUTH === 'true';
   if (allowTestAuth && nodeEnv === 'production') {
-    throw new Error('ALLOW_TEST_AUTH cannot be enabled when NODE_ENV=production.');
+    throw new Error(
+      'ALLOW_TEST_AUTH cannot be enabled when NODE_ENV=production. Set ALLOW_TEST_AUTH=false on Cloud Run.',
+    );
   }
 
   const publicOriginsBootstrap = parseBool('PUBLIC_ORIGINS_BOOTSTRAP', false, env);

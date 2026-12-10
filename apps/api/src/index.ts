@@ -3,9 +3,12 @@ import { buildServer } from './server.js';
 
 async function main() {
   const config = loadConfig();
+  // Cloud Run health checks require binding on 0.0.0.0 (not 127.0.0.1).
+  const host = config.nodeEnv === 'production' ? '0.0.0.0' : config.host;
+  const port = config.port;
   const app = await buildServer({ config });
-  await app.listen({ port: config.port, host: config.host });
-  app.log.info(`AccessRelay API listening on http://${config.host}:${config.port}`);
+  await app.listen({ port, host });
+  app.log.info(`AccessRelay API listening on http://${host}:${port}`);
 
   let closing = false;
   const shutdown = async (signal: NodeJS.Signals) => {

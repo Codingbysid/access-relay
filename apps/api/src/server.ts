@@ -58,7 +58,13 @@ export async function buildServer(options: BuildServerOptions) {
   app.decorate('verifyStaff', verifyStaff);
   app.decorate('now', now);
 
-  if (options.config.nodeEnv === 'production' && !options.skipManifestValidation) {
+  // Skip when bootstrapping Cloud Run before HTTPS partner sites exist, or when
+  // sites/ is not present in the API container image.
+  if (
+    options.config.nodeEnv === 'production' &&
+    !options.skipManifestValidation &&
+    !options.config.publicOriginsBootstrap
+  ) {
     await assertProductionManifestsClean();
   }
 

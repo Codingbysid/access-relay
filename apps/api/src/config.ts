@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 loadDotenv({ path: resolve(root, '.env') });
 
+/** Placeholder HTTPS origins used only when PUBLIC_ORIGINS_BOOTSTRAP=true (before Vercel). */
+export const BOOTSTRAP_PUBLIC_ORIGIN = 'https://pending.accessrelay.dev';
+
 export type AppConfig = {
   databaseUrl: string;
   supabaseUrl: string;
@@ -15,6 +18,7 @@ export type AppConfig = {
   publicCoordinatorOrigin: string;
   publicMuseumOrigin: string;
   publicCafesOrigin: string;
+  publicOriginsBootstrap: boolean;
   allowTestAuth: boolean;
   port: number;
   host: string;
@@ -65,6 +69,29 @@ function parseBool(name: string, fallback: boolean, env: NodeJS.ProcessEnv = pro
   throw new Error(`${name} must be true or false.`);
 }
 
+function isLocalOrExampleOrigin(origin: string): boolean {
+  return /localhost|127\.0\.0\.1|\.example\b/i.test(origin);
+}
+
+/**
+ * Resolve public browser origins. With PUBLIC_ORIGINS_BOOTSTRAP=true, missing or
+ * local/dev defaults become a stable HTTPS placeholder so Cloud Run can boot
+ * before Vercel domains exist. Replace with real https://*.vercel.app (or custom)
+ * origins after frontends are deployed.
+ */
+function resolvePublicOrigin(
+  name: 'PUBLIC_COORDINATOR_ORIGIN' | 'PUBLIC_MUSEUM_ORIGIN' | 'PUBLIC_CAFES_ORIGIN',
+  fallback: string,
+  bootstrap: boolean,
+  env: NodeJS.ProcessEnv,
+): string {
+  const raw = optional(name, fallback, env).replace(/\/$/, '');
+  if (bootstrap && (!raw || isLocalOrExampleOrigin(raw) || !raw.startsWith('https://'))) {
+    return BOOTSTRAP_PUBLIC_ORIGIN;
+  }
+  return raw;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = optional('NODE_ENV', 'development', env);
   const allowTestAuth = env.ALLOW_TEST_AUTH === 'true';
@@ -72,6 +99,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('ALLOW_TEST_AUTH cannot be enabled when NODE_ENV=production.');
   }
 
+  const publicOriginsBootstrap = parseBool('PUBLIC_ORIGINS_BOOTSTRAP', false, env);
   const llmAllowedModels = optional('LLM_ALLOWED_MODELS', 'gemini-2.5-flash', env)
     .split(',')
     .map((item) => item.trim())
@@ -84,12 +112,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     supabaseSecretKey: required('SUPABASE_SECRET_KEY', env),
     supabaseJwtIssuer: required('SUPABASE_JWT_ISSUER', env),
     supabaseJwtAudience: optional('SUPABASE_JWT_AUDIENCE', 'authenticated', env),
-    publicCoordinatorOrigin: optional('PUBLIC_COORDINATOR_ORIGIN', 'http://plan.localhost', env).replace(
-      /\/$/,
-      '',
+    publicCoordinatorOrigin: resolvePublicOrigin(
+      'PUBLIC_COORDINATOR_ORIGIN',
+      'http://plan.localhost',
+      publicOriginsBootstrap,
+      env,
     ),
-    publicMuseumOrigin: optional('PUBLIC_MUSEUM_ORIGIN', 'http://museum.localhost', env).replace(/\/$/, ''),
-    publicCafesOrigin: optional('PUBLIC_CAFES_ORIGIN', 'http://cafes.localhost', env).replace(/\/$/, ''),
+    publicMuseumOrigin: resolvePublicOrigin(
+      'PUBLIC_MUSEUM_ORIGIN',
+      'http://museum.localhost',
+      publicOriginsBootstrap,
+      env,
+    ),
+    publicCafesOrigin: resolvePublicOrigin(
+      'PUBLIC_CAFES_ORIGIN',
+      'http://cafes.localhost',
+      publicOriginsBootstrap,
+      env,
+    ),
+    publicOriginsBootstrap,
     allowTestAuth,
     port: Number(env.PORT ?? '8787'),
     host: optional('HOST', '127.0.0.1', env),
@@ -142,12 +183,12 @@ export function assertProductionConfig(config: AppConfig): void {
     if (!origin.startsWith('https://')) {
       throw new Error(`${name} must be https in production (got ${origin}).`);
     }
-    if (/localhost|127\.0\.0\.1|\.example/i.test(origin)) {
+    if (!config.publicOriginsBootstrap && isLocalOrExampleOrigin(origin)) {
       throw new Error(`${name} must not use localhost or .example hosts in production.`);
     }
   }
 
-  if (/localhost|127\.0\.0\.1|\.example/i.test(config.llmRouterBaseUrl)) {
+  if (/localhost|127\.0\.0\.1|\.example\b/i.test(config.llmRouterBaseUrl)) {
     throw new Error('LLM_ROUTER_BASE_URL must not use localhost or .example hosts in production.');
   }
 }

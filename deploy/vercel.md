@@ -4,7 +4,7 @@ Four static surfaces:
 
 | Project | Root / output | Config |
 | --- | --- | --- |
-| Planner (agent shell) | `sites/coordinator` | `apps/coordinator/vercel.json` → copied to site |
+| Planner (React SPA + agent artifacts) | `sites/coordinator` (from `pnpm agents:build`) | `apps/coordinator/vercel.json` → copied to site |
 | Museum + staff | `sites/museum` | `deploy/vercel/museum.json` |
 | Cafés | `sites/cafes` | `deploy/vercel/cafes.json` |
 | Staff-only (optional) | `apps/venue-site` dist | `apps/venue-site/vercel.json` |
@@ -84,24 +84,16 @@ vercel --prod
 # Domain: cafes.yourdomain.com
 ```
 
-### Coordinator (planner agent shell)
+### Coordinator (React planner + agent protocol)
+
+`pnpm agents:build` merges the Vite React planner into `sites/coordinator/`
+alongside `agent-manifest.json`, `bridge/`, and `runtime/`. Deploy that folder:
 
 ```bash
 cd sites/coordinator
-vercel link   # accessrelay-plan
+vercel link   # accessrelay-plan / coordinator-peach
 vercel --prod
 # Domain: plan.yourdomain.com
-```
-
-### Optional: apps/coordinator React SPA
-
-If you deploy the Vite React planner instead of / as well as the agent shell:
-
-```bash
-cd apps/coordinator
-# Vercel env:
-#   VITE_API_BASE_URL = https://accessrelay-api-xxxxx-uc.a.run.app
-vercel --prod
 ```
 
 ### Optional: apps/venue-site alone

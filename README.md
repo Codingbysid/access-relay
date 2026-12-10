@@ -2,24 +2,39 @@
 
 **Plan an outing using access facts published by the venues themselves.**
 
-AccessRelay is a proposed open-source application for the Open Agentic Web Challenge. It helps wheelchair users compare their requirements with public venue information, identify what still needs confirming, and revise an outing when a venue's facts change.
+AccessRelay is an open-source application for the Open Agentic Web Challenge. It helps wheelchair users compare their requirements with public venue information, identify what still needs confirming, and revise an outing when a venue's facts change.
 
-> **Project status:** documentation and implementation plan only. No application code, live deployment, completed tests, venue partnerships, or user-study results are included in this package.
+## Live Demo
 
-## Example
+- **Coordinator planner:** [coordinator-peach.vercel.app](https://coordinator-peach.vercel.app)
+- **Museum origin & staff editor:** [museum-five-sable.vercel.app/staff](https://museum-five-sable.vercel.app/staff)
+- **Café publisher origin:** [cafes-steel.vercel.app](https://cafes-steel.vercel.app)
 
-“Find a museum and lunch option with step-free access, doorways meeting my chosen minimum clear width, and the toilet features I need.”
+## How It Works
 
-The proposed application:
+1. **Local requirements:** Structured requirements stay in the visitor's browser tab by default.
+2. **Exact-origin consent:** The coordinator prompts before contacting each participating venue origin (`museum` or `cafes`).
+3. **Peer action bridges:** Approved venue origins expose manifests, agent networks, and read-only `nsdeploy-actions-v1` bridges.
+4. **Structured public facts:** Venue snapshots are fetched through read actions (`get_access_snapshot`, `get_visit_options`, `get_publisher_venues`).
+5. **Deterministic three-state checks:** `@accessrelay/access-engine` evaluates each visit option as **Meets**, **Unknown** (needs confirmation), or **Conflicts**, with fact provenance and timestamps.
+6. **Live revision diffs:** Refreshing after a venue publishes a change highlights what changed and surfaces meeting alternatives (such as a ground-floor entrance during a lift outage).
 
-1. Keeps structured requirements in the visitor's browser by default.
-2. Asks permission before contacting each participating venue origin.
-3. Loads the venue's published agent network and runs it in the browser.
-4. Obtains structured public facts through the venue's read actions.
-5. Checks those facts with deterministic code and shows evidence for every result.
-6. Refreshes and explains affected recommendations when a venue publishes a change.
+Missing information always remains **unknown**. AccessRelay does not infer doorway measurements from photographs or equate a generic accessibility label with suitability.
 
-Missing information remains **unknown**. The application will not infer doorway measurements from photographs or equate a generic accessibility label with suitability.
+## Repository Structure
+
+| Path | Purpose |
+| --- | --- |
+| `apps/coordinator` | React outing planner, consent modal, local access-engine evaluation, evidence cards, and local export |
+| `apps/venue-site` | Staff editor (`Supabase Auth` in production, `test:<subject>` in local dev) for editing lift status & doorway widths and publishing immutable revisions |
+| `apps/api` | Fastify API (`PostgreSQL`, optimistic concurrency with `ETag`/`If-Match`, idempotent publishing, and bounded funded-inference gateway) |
+| `packages/access-engine` | Pure deterministic three-state compatibility evaluator with freshness and path validation |
+| `packages/contracts` | JSON Schema + semantic validators for `RequirementProfile` and `AccessSnapshot` |
+| `packages/agent-adapter` | Public research task allowlist, consent gate, run controller, evidence capture, and case-insensitive trace redaction |
+| `packages/access-facts-kit` | Reusable schema, checker, starter publisher templates, and fixtures |
+| `db/migrations` | PostgreSQL schema migrations (`001_init.sql`, `002_inference_session_runs.sql`) |
+| `scripts/` | Upstream agent build/check (`agents-build.mjs`, `agents-check.mjs`), multi-origin local server, and BYOK helper |
+| `tests/` | PostgreSQL integration tests (`tests/integration/`) and Playwright E2E tests (`tests/e2e/`) |
 
 ## Documentation
 
@@ -27,87 +42,76 @@ Missing information remains **unknown**. The application will not infer doorway 
 | --- | --- |
 | [PRD.md](PRD.md) | Problem, audience, MVP, user journeys, acceptance criteria, validation, and demonstration plan |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Browser/server boundaries, agent protocol, data contracts, evaluation rules, persistence, security, and deployment |
-| [BACKEND_IMPLEMENTATION.md](BACKEND_IMPLEMENTATION.md) | Coding-agent instructions, repository layout, API contracts, auth, transactions, inference limits, build milestones, and tests |
+| [BACKEND_IMPLEMENTATION.md](BACKEND_IMPLEMENTATION.md) | Repository layout, API contracts, auth, transactions, inference limits, and verification |
 
-Read the PRD first, then architecture, then implementation directions. Keep these files together so their relative links work.
+## Local Development
 
-## Planned components
+**Prerequisites:** Node `>=22.0.0`, `pnpm@9.15.0`, and PostgreSQL.
 
-| Component | Purpose |
-| --- | --- |
-| Coordinator website | Requirements form, browser agent runtime, itinerary and evidence |
-| Museum publisher | Public access facts, network, read bridge and staff editor |
-| Café publisher | Public access facts for two demo branches, network and read bridge |
-| Access engine | Pure three-state compatibility checks with freshness and path validation |
-| Venue API | Public immutable snapshots, authorized drafts, atomic publication |
-| Inference gateway | Optional bounded publisher-funded forwarding; no server agent orchestration |
-| Access Facts Kit | Reusable schema, checker, starter editor, example networks and fixtures |
+1. Install dependencies:
+   ```bash
+   pnpm install
+   ```
+2. Copy `.env.example` to `.env` and set `DATABASE_URL`, `TEST_DATABASE_URL`, and Supabase/LLM settings (`ALLOW_TEST_AUTH=true` is permitted in local dev only).
+3. Apply database migrations and seed the demonstration venues (`museum-demo`, `cafe-riverside`, `cafe-market`):
+   ```bash
+   pnpm db:migrate
+   pnpm db:seed:demo
+   ```
+4. Build vendored agent artifacts and verify checksums/patches:
+   ```bash
+   pnpm agents:build
+   pnpm agents:check
+   ```
+5. Start services (API + frontends or multi-origin static server):
+   ```bash
+   pnpm dev
+   # or serve built origins at distinct local hostnames:
+   pnpm agents:serve
+   ```
 
-The hackathon prototype uses three distinct browser origins. They may share deployment code and database infrastructure; this does not imply independent businesses already participate.
+## Verification Commands
 
-## Stack and reference version
+```bash
+pnpm typecheck          # Type-check all workspace packages and apps
+pnpm lint               # Workspace lint checks
+pnpm test               # Vitest unit tests (contracts, access-engine, adapter, coordinator, venue-site, api)
+pnpm test:integration   # PostgreSQL integration tests (API + funded inference gateway)
+pnpm test:e2e           # Playwright browser E2E suite (apps/coordinator)
+pnpm agents:check       # Verify vendored upstream checksums, patches, and built site artifacts
+pnpm build              # Build all workspace libraries and apps
+```
 
-Planned stack: TypeScript, React, Vite, Fastify, PostgreSQL, Supabase Auth, Vitest and Playwright. Static frontends deploy to Vercel, with the API on Google Cloud Run behind same-origin API rewrites. Pin actual dependency versions during implementation.
+## Public Interoperability Surface
 
-Agent reference: [cognizant-ai-labs/agentic-web](https://github.com/cognizant-ai-labs/agentic-web), commit `e56bedda9e6bd6df64532303e0faa45bf86a460e`, inspected on 8 December 2026. The corresponding specification is MVP Profile 0.3. Build and validate against the pinned source, then review upstream changes before submission.
-
-## Starting development
-
-This package is not runnable. The following workflow becomes available after the scaffolding milestone creates the package manifests, scripts, migrations, and application source.
-
-1. Scaffold the workspace described in the backend guide.
-2. Configure a supported pinned Node version, the pinned package manager, local PostgreSQL, and a test staff-auth project.
-3. Copy the generated `.env.example` into a local secret configuration and populate the required values.
-4. Apply migrations and seed labeled demonstration venues.
-5. Build agent artifacts from the pinned upstream templates.
-6. Start coordinator, museum, café, and API services; use distinct browser hostnames and appropriate CORS/bridge policies.
-7. Configure a tested inference provider or run the explicitly labeled deterministic explorer.
-8. Run type checks, integration tests, browser tests, and the separate real-model smoke test.
-
-The implementation guide defines the intended `pnpm dev`, `pnpm agents:build`, `pnpm agents:check`, and test commands. Do not assume they already exist or that this documentation represents a passing build.
-
-## Public interoperability surface
-
-Every deployed publisher will expose its manifest, resolved network definition, runtime, and public read bridge. Network URLs use the exact network name after the site base. The coordinator runs peer networks using its active inference configuration; peers never receive its model credential.
-
-Venue actions: `get_access_snapshot`, `get_visit_options`, and `get_publisher_venues`. The coordinator will expose a separate stateless `evaluate_public_case` action that evaluates caller-supplied cases without accessing the current visitor's private state.
+Every deployed publisher exposes its manifest (`/agent-manifest.json`), resolved network definition, runtime, and public read bridge (`/bridge/action-bridge.html`). Venue actions are `get_access_snapshot`, `get_visit_options`, and `get_publisher_venues`. The coordinator runs peer networks using its active inference configuration; peers never receive its model credential.
 
 Schemas and the Access Facts Kit are AccessRelay extensions. They are not official accessibility standards or additions already adopted by the challenge organizers.
 
-## Privacy and limitations
+## Privacy and Limitations
 
-- Default structured requirements remain local. Optional natural-language parsing sends the user's text to the chosen model service with disclosure.
-- Browser orchestration does not mean inference stays on the device.
+- Default structured requirements remain local in the browser tab.
+- Browser orchestration does not mean LLM inference stays on the device; optional natural-language/chat turns use the configured model service with disclosure.
 - Venue data is attributed publisher evidence, not independent physical verification.
-- Operational information can expire; future lift availability needs reconfirmation.
+- Operational information can expire; future lift availability requires same-day reconfirmation.
 - Travel between venues is **not checked**. The MVP does not provide accessible street routing or guarantee a journey.
 - No booking, payment, automatic outreach, diagnosis collection, or background monitoring after the tab closes is included.
-- Demonstration venues and operational simulations must be labeled. Real partnerships and measured results will be added only after they exist.
 
-## Planned verification
+## Challenge Submission
 
-Release checks cover schema validation, deterministic requirements, path consistency, staff tenant isolation, revision concurrency, peer consent, credential isolation, cancellation, failure states, inference quotas, keyboard navigation, and live multi-origin execution.
+Target deadline: **11 January 2027 at 16:00 UTC / 21:30 IST**, subject to the official rules.
 
-Test targets and evidence requirements are in the PRD and backend guide. No tests have been run against an AccessRelay application yet.
-
-## Challenge submission
-
-Planned deadline: **11 January 2027 at 16:00 UTC / 21:30 IST**, subject to the official rules.
-
-- [ ] Public working application and conforming artifacts
-- [ ] Open-source repository with explicit license and upstream notices
-- [ ] Actual cross-origin browser-agent demonstration
-- [ ] Screenshots and accurate project description
-- [ ] Public YouTube video under two minutes with the entrant explaining it
+- [x] Public working application and conforming artifacts
+- [x] Open-source repository with Apache-2.0 license and upstream notices
+- [x] Cross-origin browser-agent demonstration
+- [ ] Public YouTube video under two minutes explaining the project
 - [ ] Measured user-testing evidence, if obtained
-- [ ] Otari account information and actual feedback, if used
-- [ ] Final review of the competition's applicable specification version
 
-## Contributing and license
+## Contributing and License
 
 Start with a reproducible issue or a fixture demonstrating a missing access fact or incorrect comparison. For schema changes, update validation, fixtures, compatibility behavior, and documentation together. Preserve unknowns and avoid unsupported claims about user safety or suitability.
 
-Recommended project license: Apache-2.0, to be adopted by the owner in a real `LICENSE` file when the code repository is created. This documentation does not declare a license already selected by the owner. Retain the exact licenses and notices associated with vendored upstream code.
+Licensed under **Apache-2.0** (see [LICENSE](LICENSE)). Retain all licenses and notices associated with vendored upstream code under `vendor/`.
 
 ## References
 

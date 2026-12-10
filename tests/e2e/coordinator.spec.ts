@@ -1,0 +1,359 @@
+import { expect, test } from '@playwright/test';
+
+function buildValidMuseumSnapshot(now: Date) {
+  const observedAt = now.toISOString();
+  const stableUntil = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const liftUntil = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+  const source = {
+    url: 'https://museum.example/access',
+    label: 'Museum demo access sheet',
+    publisherRole: 'operator',
+  };
+
+  return {
+    schemaVersion: '1.0',
+    venueId: 'museum-demo',
+    revision: 1,
+    publishedAt: observedAt,
+    dataMode: 'demo',
+    timeZone: 'UTC',
+    pathInventoryComplete: true,
+    nodes: [
+      { id: 'ent-main', kind: 'entrance' },
+      { id: 'ent-side', kind: 'entrance' },
+      { id: 'gal-1', kind: 'gallery' },
+      { id: 'toi-1', kind: 'toilet' },
+    ],
+    facts: [
+      {
+        id: 'w-seg-main',
+        subjectId: 'seg-main',
+        property: 'clear_width_cm',
+        value: 90,
+        unit: 'cm',
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+      {
+        id: 's-seg-main',
+        subjectId: 'seg-main',
+        property: 'step_free',
+        value: true,
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+      {
+        id: 'w-seg-side',
+        subjectId: 'seg-side',
+        property: 'clear_width_cm',
+        value: 100,
+        unit: 'cm',
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+      {
+        id: 's-seg-side',
+        subjectId: 'seg-side',
+        property: 'step_free',
+        value: true,
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+      {
+        id: 'w-seg-toi',
+        subjectId: 'seg-toi',
+        property: 'clear_width_cm',
+        value: 90,
+        unit: 'cm',
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+      {
+        id: 's-seg-toi',
+        subjectId: 'seg-toi',
+        property: 'step_free',
+        value: true,
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+      {
+        id: 'f-lift-main',
+        subjectId: 'ent-main',
+        property: 'lift_state',
+        value: 'operational',
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: liftUntil,
+      },
+      {
+        id: 'f-toilet-present',
+        subjectId: 'toi-1',
+        property: 'toilet_present',
+        value: true,
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+      {
+        id: 'f-toilet-grab',
+        subjectId: 'toi-1',
+        property: 'toilet_grab_rails',
+        value: true,
+        state: 'known',
+        basis: 'demo',
+        source,
+        observedAt,
+        validUntil: stableUntil,
+      },
+    ],
+    segments: [
+      { id: 'seg-main', from: 'ent-main', to: 'gal-1', factIds: ['w-seg-main', 's-seg-main'] },
+      { id: 'seg-side', from: 'ent-side', to: 'gal-1', factIds: ['w-seg-side', 's-seg-side'] },
+      { id: 'seg-toi', from: 'gal-1', to: 'toi-1', factIds: ['w-seg-toi', 's-seg-toi'] },
+    ],
+    paths: [
+      {
+        id: 'p-main-gallery',
+        from: 'ent-main',
+        to: 'gal-1',
+        segmentIds: ['seg-main'],
+        factIds: ['f-lift-main'],
+      },
+      {
+        id: 'p-side-gallery',
+        from: 'ent-side',
+        to: 'gal-1',
+        segmentIds: ['seg-side'],
+        factIds: [],
+      },
+      {
+        id: 'p-gallery-toilet',
+        from: 'gal-1',
+        to: 'toi-1',
+        segmentIds: ['seg-toi'],
+        factIds: ['f-toilet-present', 'f-toilet-grab'],
+      },
+    ],
+    visitOptions: [
+      {
+        id: 'opt-main-lift',
+        label: 'Main entrance with lift',
+        requiredPathIds: ['p-main-gallery', 'p-gallery-toilet'],
+        opensAt: '09:00',
+        closesAt: '17:00',
+      },
+      {
+        id: 'opt-ground',
+        label: 'Ground-floor side entrance',
+        requiredPathIds: ['p-side-gallery', 'p-gallery-toilet'],
+        opensAt: '09:00',
+        closesAt: '17:00',
+      },
+    ],
+  };
+}
+
+function buildMockBridgeHtml(snapshot: unknown): string {
+  const json = JSON.stringify(snapshot).replace(/</g, '\\u003c');
+  return `<!doctype html>
+<html>
+<body>
+<script>
+  const SNAPSHOT = ${json};
+  window.addEventListener('message', (event) => {
+    if (event.data && event.data.protocol === 'nsdeploy-actions-v1' && event.data.type === 'connect') {
+      const port = event.ports && event.ports[0];
+      if (!port) return;
+      port.onmessage = ({ data }) => {
+        if (data.type === 'catalog') {
+          port.postMessage({ id: data.id, ok: true, value: [{ name: 'get_access_snapshot' }] });
+        } else if (data.type === 'execute' && data.name === 'get_access_snapshot') {
+          port.postMessage({ id: data.id, ok: true, value: SNAPSHOT });
+        } else {
+          port.postMessage({ id: data.id, ok: false, error: 'Unsupported action' });
+        }
+      };
+    }
+  });
+  window.parent.postMessage({ protocol: 'nsdeploy-actions-v1', type: 'ready' }, '*');
+</script>
+</body>
+</html>`;
+}
+
+async function readConfiguredOrigins(page: import('@playwright/test').Page) {
+  const stopItems = page.locator('.itinerary li');
+  await expect(stopItems).toHaveCount(2);
+  const stop1Text = (await stopItems.nth(0).textContent()) ?? '';
+  const stop2Text = (await stopItems.nth(1).textContent()) ?? '';
+  const museumMatch = /\(museum-demo\s*·\s*(https?:\/\/[^)\s]+)/.exec(stop1Text);
+  const cafeMatch = /\(cafe-[a-z-]+\s*·\s*(https?:\/\/[^)\s]+)/.exec(stop2Text);
+  if (!museumMatch?.[1] || !cafeMatch?.[1]) {
+    throw new Error(`Could not extract origins from itinerary: "${stop1Text}" / "${stop2Text}"`);
+  }
+  return { museumOrigin: museumMatch[1], cafeOrigin: cafeMatch[1] };
+}
+
+test.describe('AccessRelay Coordinator E2E', () => {
+  test('renders landmarks, skip link, café selector, and inline visit-window validation', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    const skipLink = page.locator('a.skip-link[href="#main-content"]');
+    await expect(skipLink).toBeAttached();
+    await expect(page.locator('main#main-content')).toHaveCount(1);
+
+    const cafeSelect = page.getByLabel('Café branch');
+    await expect(cafeSelect).toBeVisible();
+    await cafeSelect.selectOption('cafe-market');
+    await expect(page.locator('.itinerary')).toContainText('Market Café (cafe-market');
+
+    const loadButton = page.getByRole('button', { name: 'Load venue information' });
+    await expect(loadButton).toBeEnabled();
+
+    await page.getByLabel('Ends').fill('09:00');
+    await expect(page.getByRole('alert')).toContainText('End time must be after start time.');
+    await expect(loadButton).toBeDisabled();
+
+    await page.getByLabel('Ends').fill('12:00');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(loadButton).toBeEnabled();
+  });
+
+  test('consent modal focuses safe Deny default, closes on Escape, and makes zero peer contact', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const { museumOrigin, cafeOrigin } = await readConfiguredOrigins(page);
+
+    const peerRequests: string[] = [];
+    await page.route(`${museumOrigin}/**`, (route) => {
+      peerRequests.push(route.request().url());
+      return route.abort();
+    });
+    await page.route(`${cafeOrigin}/**`, (route) => {
+      peerRequests.push(route.request().url());
+      return route.abort();
+    });
+
+    const loadButton = page.getByRole('button', { name: 'Load venue information' });
+    await loadButton.click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(museumOrigin);
+
+    const denyButton = dialog.getByRole('button', { name: 'Deny' });
+    await expect(denyButton).toBeFocused();
+
+    // Escape denies stop 1; second prompt opens for stop 2, Escape denies stop 2 as well.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toContainText(cafeOrigin);
+    await page.keyboard.press('Escape');
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('No origins approved. Zero peer contact.')).toBeVisible();
+    expect(peerRequests).toEqual([]);
+    await expect(loadButton).toBeFocused();
+  });
+
+  test('loads cross-origin bridge snapshot, shows human-readable evidence, and re-evaluates locally', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const { museumOrigin, cafeOrigin } = await readConfiguredOrigins(page);
+
+    const snapshot = buildValidMuseumSnapshot(new Date());
+    const bridgeHtml = buildMockBridgeHtml(snapshot);
+    let museumRequests = 0;
+
+    await page.route(`${museumOrigin}/**`, async (route) => {
+      museumRequests += 1;
+      const url = new URL(route.request().url());
+      const corsHeaders = { 'Access-Control-Allow-Origin': '*' };
+
+      if (url.pathname === '/agent-manifest.json') {
+        return route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            brand: 'Museum',
+            networks: [{ name: 'museum_access', hocon: './museum_access.network.json' }],
+            actions: { bridge: '/bridge/action-bridge.html' },
+          }),
+        });
+      }
+      if (url.pathname === '/museum_access.network.json') {
+        return route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: 'application/json',
+          body: JSON.stringify({ name: 'museum_access' }),
+        });
+      }
+      if (url.pathname === '/bridge/action-bridge.html') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: bridgeHtml,
+        });
+      }
+      return route.abort();
+    });
+
+    await page.route(`${cafeOrigin}/**`, (route) => route.abort());
+
+    await page.getByRole('button', { name: 'Load venue information' }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(museumOrigin);
+    await dialog.getByRole('button', { name: 'Allow' }).click();
+
+    await expect(dialog).toContainText(cafeOrigin);
+    await dialog.getByRole('button', { name: 'Deny' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const evidenceCard = page.locator('.evidence-card').first();
+    await expect(evidenceCard).toBeVisible();
+    await expect(evidenceCard).toContainText('Supported by published facts');
+    await expect(evidenceCard).not.toContainText('WIDTH_BELOW_REQUIREMENT');
+
+    const requestsAfterLoad = museumRequests;
+    expect(requestsAfterLoad).toBe(3);
+
+    // Local re-evaluation when increasing minimum clear width above museum's 90/100 cm widths.
+    const widthInput = page.getByLabel('cm');
+    await widthInput.fill('120');
+
+    await expect(evidenceCard).toContainText('Clear width is below your required minimum');
+    expect(museumRequests).toBe(requestsAfterLoad);
+
+    const traceText = (await page.locator('#trace-log').textContent()) ?? '';
+    expect(traceText).toContain('typed_evidence_captured');
+    expect(traceText).not.toContain('Authorization');
+  });
+});

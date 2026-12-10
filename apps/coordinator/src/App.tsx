@@ -120,9 +120,11 @@ export function App() {
   // Accessible modal dialog: focus safe default ("Deny"), trap Tab, Escape to deny, restore focus on close.
   useEffect(() => {
     if (!consentPrompt) {
-      const prior = triggerFocusRef.current;
-      triggerFocusRef.current = null;
-      prior?.focus();
+      if (!busy && triggerFocusRef.current) {
+        const prior = triggerFocusRef.current;
+        triggerFocusRef.current = null;
+        prior.focus();
+      }
       return;
     }
 
@@ -158,13 +160,13 @@ export function App() {
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [consentPrompt, resolveConsent]);
+  }, [consentPrompt, busy, resolveConsent]);
 
   function promptConsent(input: { runId: string; task: PublicResearchTask }): Promise<boolean> {
     if (sessionAllowedOriginsRef.current.has(input.task.destinationOrigin)) {
       return Promise.resolve(true);
     }
-    if (document.activeElement instanceof HTMLElement) {
+    if (!triggerFocusRef.current && document.activeElement instanceof HTMLElement) {
       triggerFocusRef.current = document.activeElement;
     }
     return new Promise((resolve) => {
@@ -177,6 +179,9 @@ export function App() {
     if (visitError) {
       setError(visitError);
       return;
+    }
+    if (document.activeElement instanceof HTMLElement) {
+      triggerFocusRef.current = document.activeElement;
     }
     activeLoad.current?.cancel();
     setBusy(true);

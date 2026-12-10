@@ -608,98 +608,85 @@ async function writeIndexHtml(dest, site) {
   }
 }
 
-/**
- * Copy protocol artifacts into apps/coordinator/public so Vite dev/preview
- * serves the same agent-manifest / bridge / runtime as the hosted planner.
- */
+const PNPM = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+
+function runPnpm(args, env, failureMessage) {
+  const result = spawnSync(PNPM, args, {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+  if (result.status !== 0) {
+    console.error(result.stdout);
+    console.error(result.stderr);
+    throw new Error(failureMessage);
+  }
+  return result;
+}
+
+/** Mirror protocol files into apps/coordinator/public for Vite dev/preview. */
 async function syncCoordinatorPublicArtifacts(siteDest) {
   const publicDir = path.join(root, 'apps/coordinator/public');
   await rm(publicDir, { recursive: true, force: true });
   await mkdir(publicDir, { recursive: true });
 
-  const files = [
+  const entries = [
     'agent-manifest.json',
     'accessrelay_planner.network.json',
     'links.json',
     'agent-mcp.json',
     'site-actions.js',
     'evaluate-browser.js',
+    'bridge',
+    'runtime',
+    '.well-known',
   ];
-  for (const name of files) {
-    await cp(path.join(siteDest, name), path.join(publicDir, name));
-  }
-  for (const dir of ['bridge', 'runtime', '.well-known']) {
-    await cp(path.join(siteDest, dir), path.join(publicDir, dir), { recursive: true });
+  for (const name of entries) {
+    await cp(path.join(siteDest, name), path.join(publicDir, name), { recursive: true });
   }
   console.log('synced agent artifacts → apps/coordinator/public/');
 }
 
-/**
- * Build the React planner into sites/coordinator beside agent artifacts.
- * Replaces the static NSDeploy index.html/site.js with the Vite SPA while
- * keeping manifests, bridge, and runtime on the same origin.
- */
+/** Vite SPA into sites/coordinator; keep manifests/bridge/runtime on the same origin. */
 async function buildReactCoordinatorIntoSite(dest) {
-  // Clear previous SPA outputs only — keep agent manifests/bridge/runtime.
   await rm(path.join(dest, 'assets'), { recursive: true, force: true });
   await rm(path.join(dest, 'index.html'), { force: true });
   await rm(path.join(dest, 'site.js'), { force: true });
 
-  const result = spawnSync(
-    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  runPnpm(
     ['--filter', '@accessrelay/coordinator', 'exec', 'vite', 'build'],
     {
-      cwd: root,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        COORDINATOR_OUTDIR: dest,
-        VITE_API_BASE_URL: API_BASE,
-        PUBLIC_API_BASE_URL: API_BASE,
-        VITE_MUSEUM_ORIGIN: ORIGINS.museum,
-        PUBLIC_MUSEUM_ORIGIN: ORIGINS.museum,
-        VITE_CAFES_ORIGIN: ORIGINS.cafes,
-        PUBLIC_CAFES_ORIGIN: ORIGINS.cafes,
-      },
+      COORDINATOR_OUTDIR: dest,
+      VITE_API_BASE_URL: API_BASE,
+      PUBLIC_API_BASE_URL: API_BASE,
+      VITE_MUSEUM_ORIGIN: ORIGINS.museum,
+      PUBLIC_MUSEUM_ORIGIN: ORIGINS.museum,
+      VITE_CAFES_ORIGIN: ORIGINS.cafes,
+      PUBLIC_CAFES_ORIGIN: ORIGINS.cafes,
     },
+    'React planner build into sites/coordinator failed',
   );
-  if (result.status !== 0) {
-    console.error(result.stdout);
-    console.error(result.stderr);
-    throw new Error('React planner build into sites/coordinator failed');
-  }
   console.log('built React planner into sites/coordinator/');
 }
 
 /** Build apps/venue-site into sites/museum/staff for museum-origin staff editor. */
 async function buildVenueStaffIntoMuseum(dest) {
   const staffOut = path.join(dest, 'staff');
-  const result = spawnSync(
-    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  runPnpm(
     ['--filter', '@accessrelay/venue-site', 'exec', 'vite', 'build'],
     {
-      cwd: root,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        VENUE_SITE_OUTDIR: staffOut,
-        VITE_API_BASE_URL: API_BASE,
-        PUBLIC_API_BASE_URL: API_BASE,
-        // Staff auth: prefer explicit VITE_* ; fall back to API Supabase public pair.
-        VITE_SUPABASE_URL:
-          process.env.VITE_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim() || '',
-        VITE_SUPABASE_PUBLISHABLE_KEY:
-          process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ||
-          process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
-          '',
-      },
+      VENUE_SITE_OUTDIR: staffOut,
+      VITE_API_BASE_URL: API_BASE,
+      PUBLIC_API_BASE_URL: API_BASE,
+      VITE_SUPABASE_URL:
+        process.env.VITE_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim() || '',
+      VITE_SUPABASE_PUBLISHABLE_KEY:
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+        process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
+        '',
     },
+    'venue-site staff build failed',
   );
-  if (result.status !== 0) {
-    console.error(result.stdout);
-    console.error(result.stderr);
-    throw new Error('venue-site staff build failed');
-  }
   // Preserve old /staff.html bookmarks used in earlier demos.
   await writeFile(
     path.join(dest, 'staff.html'),

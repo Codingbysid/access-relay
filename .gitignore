@@ -7,9 +7,16 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+test-results/
+playwright-report/
 
 .cursor/
 artifacts/
 
+# agents:build mirrors protocol files here for Vite; keep only the tracked stub.
+apps/coordinator/public/*
+!apps/coordinator/public/agent-manifest.json
+
 # Temporarily local-only until `gh auth` has workflow scope
 .github/workflows/
+

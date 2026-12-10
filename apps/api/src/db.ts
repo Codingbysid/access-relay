@@ -5,18 +5,20 @@ const { Pool } = pg;
 export type Db = pg.Pool;
 export type DbClient = pg.PoolClient;
 
+function isLocalDatabaseUrl(databaseUrl: string): boolean {
+  return /localhost|127\.0\.0\.1/i.test(databaseUrl);
+}
+
 /**
- * Build a pg Pool for local and hosted Postgres (Supabase / Cloud SQL).
- * Remote hosts need TLS; Supabase presents a chain that fails default verify-full
- * under newer `pg`/`pg-connection-string`, so we opt into rejectUnauthorized:false
- * for non-local URLs while still requiring encryption.
+ * Build a pg Pool for local and hosted Postgres.
+ * Hosted URLs (Supabase/Cloud SQL) need TLS. Supabase's cert chain fails
+ * Node's default verify-full, so remote pools encrypt without CA verification.
  */
 export function createPool(databaseUrl: string): Db {
-  const remote = !/localhost|127\.0\.0\.1/i.test(databaseUrl);
   return new Pool({
     connectionString: databaseUrl,
     max: 10,
-    ssl: remote ? { rejectUnauthorized: false } : undefined,
+    ssl: isLocalDatabaseUrl(databaseUrl) ? undefined : { rejectUnauthorized: false },
   });
 }
 

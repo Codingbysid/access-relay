@@ -9,7 +9,7 @@
     },
 
     "llm_config": {
-        "model_name": "gemini-2.5-flash"
+        "model_name": "gemini-3.5-flash"
     },
 
     "max_steps": 8,

@@ -38,6 +38,8 @@ export type AppConfig = {
   inferenceMaxTokensPerRun: number;
   demoSessionRateLimitMax: number;
   demoSessionRateLimitWindowMs: number;
+  /** Optional. When present, enables POST /api/v1/places/search and GET /api/v1/places/:placeId. */
+  googlePlacesApiKey: string | null;
 };
 
 function required(name: string, env: NodeJS.ProcessEnv = process.env): string {
@@ -152,6 +154,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     inferenceMaxTokensPerRun: optionalInt('INFERENCE_MAX_TOKENS_PER_RUN', 12_000, env),
     demoSessionRateLimitMax: optionalInt('DEMO_SESSION_RATE_LIMIT_MAX', 10, env),
     demoSessionRateLimitWindowMs: optionalInt('DEMO_SESSION_RATE_LIMIT_WINDOW_MS', 60_000, env),
+    googlePlacesApiKey: env.GOOGLE_PLACES_API_KEY?.trim() || null,
   };
 
   if (nodeEnv === 'production') {

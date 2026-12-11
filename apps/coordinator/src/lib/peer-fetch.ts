@@ -41,6 +41,33 @@ export function resolveSameOriginUrl(path: string, expectedOrigin: string, label
   return resolved.href;
 }
 
+const MAX_PEER_SNAPSHOT_BYTES = 512_000;
+
+export function selectNetworkByName(
+  networks: Array<{ name?: string; hocon?: string }> | undefined,
+  networkName: string,
+): { name: string; hocon?: string } | null {
+  if (!networks || networks.length === 0) return null;
+  const match = networks.find((entry) => entry.name === networkName);
+  if (!match?.name) return null;
+  return { name: match.name, hocon: match.hocon };
+}
+
+export function assertPayloadWithinBounds(payload: unknown, maxBytes = MAX_PEER_SNAPSHOT_BYTES): void {
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(payload);
+  } catch {
+    throw new Error('Peer snapshot payload is not JSON-serializable.');
+  }
+  if (serialized === undefined) {
+    throw new Error('Peer snapshot payload is empty.');
+  }
+  if (serialized.length > maxBytes) {
+    throw new Error(`Peer snapshot exceeds size bound of ${maxBytes} bytes.`);
+  }
+}
+
 export function loadStopsViaPeerBridge(input: {
   stops: PeerStopConfig[];
   visitDate: string;
@@ -135,14 +162,21 @@ export function loadStopsViaPeerBridge(input: {
         if (!controller.isActive(run.runId)) {
           throw new DOMException('Run cancelled', 'AbortError');
         }
+
+        const selectedNetwork = selectNetworkByName(manifest.networks, stop.networkName);
+        if (!selectedNetwork) {
+          throw new Error(
+            `Network "${stop.networkName}" not found in agent-manifest.json for ${stop.venueId}.`,
+          );
+        }
         push({
           source: 'adapter',
           type: 'network_loaded',
           origin: task.destinationOrigin,
-          network: manifest.networks?.[0]?.name,
+          network: selectedNetwork.name,
         });
 
-        const networkPath = manifest.networks?.[0]?.hocon || `./${stop.networkName}.network.json`;
+        const networkPath = selectedNetwork.hocon || `./${stop.networkName}.network.json`;
         const networkUrl = resolveSameOriginUrl(
           networkPath,
           task.destinationOrigin,
@@ -194,6 +228,8 @@ export function loadStopsViaPeerBridge(input: {
             throw new DOMException('Run cancelled', 'AbortError');
           }
 
+          assertPayloadWithinBounds(rawSnapshot);
+
           // Capture structured action output before any LLM paraphrasing.
           const captured = evidence.captureActionResult({
             runId: run.runId,
@@ -202,6 +238,11 @@ export function loadStopsViaPeerBridge(input: {
             result: rawSnapshot,
             evaluationTime: input.evaluationTime,
           });
+          if (captured.venueId !== stop.venueId) {
+            throw new Error(
+              `Snapshot venueId mismatch: requested ${stop.venueId}, got ${captured.venueId}.`,
+            );
+          }
           push({
             source: 'adapter',
             type: 'typed_evidence_captured',

@@ -13,7 +13,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test": "cd ../.. && vitest run packages/contracts/src/"
   },
   "dependencies": {
     "ajv": "^8.17.1",

@@ -34,6 +34,7 @@ const CONFLICT_PRIORITY: readonly ReasonCode[] = [
 const UNKNOWN_PRIORITY: readonly ReasonCode[] = [
   'CONFLICTING_FACTS',
   'STALE_FACT',
+  'PARTIAL_TEMPORAL_COVERAGE',
   'FUTURE_STATUS_UNCONFIRMED',
   'PATH_INCOMPLETE',
   'UNSUPPORTED_REQUIREMENT',
@@ -81,7 +82,7 @@ interface EvalContext {
 }
 
 type Resolution =
-  | { ok: true; value: NonNullable<AccessFact['value']>; factIds: string[]; explicitWindow: boolean }
+  | { ok: true; value: NonNullable<AccessFact['value']>; factIds: string[]; explicitWindow: boolean; partialCoverage: boolean }
   | { ok: false; status: 'unknown'; reasonCode: ReasonCode; factIds: string[] };
 
 /**
@@ -105,15 +106,18 @@ export function aggregateOr(statuses: CheckStatus[], inventoryComplete: boolean)
 }
 
 /**
- * A known fact is fresh only when both timestamps exist and evaluationTime
- * is still within validUntil. A missing or expired timestamp is not fresh.
+ * A known fact is fresh only when both timestamps exist, observedAt is not in
+ * the future relative to evaluationTime, and evaluationTime is still within
+ * validUntil. A missing, NaN, or future-dated observation is not fresh.
  */
 export function isFactFresh(fact: AccessFact, evaluationTimeMs: number): boolean {
   if (fact.state !== 'known' || !fact.observedAt || !fact.validUntil) {
     return false;
   }
+  const observedAtMs = Date.parse(fact.observedAt);
   const validUntilMs = Date.parse(fact.validUntil);
-  if (Number.isNaN(validUntilMs)) return false;
+  if (Number.isNaN(observedAtMs) || Number.isNaN(validUntilMs)) return false;
+  if (observedAtMs > evaluationTimeMs) return false; // future observation
   return evaluationTimeMs <= validUntilMs;
 }
 
@@ -206,12 +210,12 @@ function assessOption(
     reasonCode: opening.reasonCode,
     factIds: opening.factIds,
   };
-  const overallStatuses: CheckStatus[] = [opening.status];
-  for (const requirement of profile.requirements) {
-    if (!affectsOverall(requirement)) continue;
-    const check = requirementChecks.find((item) => item.requirementId === requirement.id);
-    if (check) overallStatuses.push(check.status);
-  }
+
+  // Joint path evaluation: no single path can be cherry-picked per requirement.
+  // Evaluate ALL required constraints together on each individual path, then OR
+  // across alternative paths to the same destination, then AND across destinations.
+  const jointPathStatus = computeJointOverallStatus(profile, snapshot, option, ctx);
+  const overallStatus = aggregateAnd([opening.status, jointPathStatus]);
 
   const limitations = [TRAVEL_LIMITATION];
   if (snapshot.dataMode === 'demo') limitations.push(DEMO_LIMITATION);
@@ -222,11 +226,55 @@ function assessOption(
     venueId: snapshot.venueId,
     revision: snapshot.revision,
     visitOptionId: option.id,
-    status: aggregateAnd(overallStatuses),
+    status: overallStatus,
     checks: [...requirementChecks, openingCheck],
     evaluatedAt: evaluationTime,
     limitations,
   };
+}
+
+/**
+ * Computes the overall path-related status by evaluating ALL required constraints
+ * jointly on each individual path, then OR-ing across alternatives to the same
+ * destination, then AND-ing across destination groups.
+ *
+ * This prevents mixing per-requirement best paths (e.g. "path A is step-free"
+ * AND "path B has enough width") which would falsely yield overall meets.
+ */
+function computeJointOverallStatus(
+  profile: RequirementProfile,
+  snapshot: AccessSnapshot,
+  option: VisitOption,
+  ctx: EvalContext,
+): CheckStatus {
+  const groups = groupPaths(option, ctx);
+  if (groups.length === 0) {
+    // No paths declared; any required constraint makes this unknown.
+    return profile.requirements.some((r) => affectsOverall(r)) ? 'unknown' : 'meets';
+  }
+
+  const groupStatuses: CheckStatus[] = groups.map((group) => {
+    // Determine which required constraints apply to this destination group.
+    const applicableReqs = profile.requirements.filter((r) => {
+      if (!affectsOverall(r)) return false;
+      if (r.kind === 'toilet_feature') return group.reachesToilet;
+      return true; // step_free, min_clear_width_cm, unassessed
+    });
+
+    if (applicableReqs.length === 0) return 'meets';
+
+    // Evaluate all applicable constraints jointly on each individual path.
+    const pathStatuses: CheckStatus[] = group.loads.map((load) => {
+      const reqStatuses = applicableReqs.map((req) => evaluateOnPath(req, profile, load, ctx).status);
+      return aggregateAnd(reqStatuses);
+    });
+
+    // OR across alternative paths in this group.
+    return aggregateOr(pathStatuses, snapshot.pathInventoryComplete);
+  });
+
+  // AND across destination groups (must be accessible to all required destinations).
+  return aggregateAnd(groupStatuses);
 }
 
 function affectsOverall(requirement: Requirement): boolean {
@@ -322,6 +370,8 @@ function evaluateWidth(load: LoadedPath, minimumCm: number, ctx: EvalContext): M
       return unknown('MISSING_FACT', resolved.factIds, load.path.id);
     }
     if (resolved.value < minimumCm) return conflict('WIDTH_BELOW_REQUIREMENT', resolved.factIds, load.path.id);
+    // Partial temporal coverage cannot support a positive meets result.
+    if (resolved.partialCoverage) return unknown('PARTIAL_TEMPORAL_COVERAGE', resolved.factIds, load.path.id);
     return meet(resolved.factIds, load.path.id);
   });
   return aggregateAndChecks(checks);
@@ -332,8 +382,12 @@ function evaluateStepAndLift(load: LoadedPath, ctx: EvalContext): MiniCheck {
   const checks = load.segments.map((segment) => {
     const resolved = resolveProperty(factsForSegment(load, segment, 'step_free', ctx), ctx);
     if (!resolved.ok) return fromResolution(resolved, load.path.id);
-    if (resolved.value === true) return meet(resolved.factIds, load.path.id);
+    // Negative (step present) conflicts regardless of coverage; positive meets requires full coverage.
     if (resolved.value === false) return conflict('STEP_PRESENT', resolved.factIds, load.path.id);
+    if (resolved.value === true) {
+      if (resolved.partialCoverage) return unknown('PARTIAL_TEMPORAL_COVERAGE', resolved.factIds, load.path.id);
+      return meet(resolved.factIds, load.path.id);
+    }
     return unknown('MISSING_FACT', resolved.factIds, load.path.id);
   });
   const lift = evaluateLifts(load, ctx);
@@ -373,7 +427,10 @@ function interpretLift(
   }
   if (resolved.value === 'operational') {
     if (future) return unknown('FUTURE_STATUS_UNCONFIRMED', resolved.factIds, pathId);
-    if (sameDay || resolved.explicitWindow) return meet(resolved.factIds, pathId);
+    if (sameDay || resolved.explicitWindow) {
+      if (resolved.partialCoverage) return unknown('PARTIAL_TEMPORAL_COVERAGE', resolved.factIds, pathId);
+      return meet(resolved.factIds, pathId);
+    }
     return unknown('MISSING_FACT', resolved.factIds, pathId);
   }
   return unknown('MISSING_FACT', resolved.factIds, pathId);
@@ -392,8 +449,12 @@ function evaluateToilet(
   const featureChecks = toiletNodeIds.map((nodeId) => {
     const resolved = resolveProperty(grouped.get(nodeId) ?? [], ctx);
     if (!resolved.ok) return fromResolution(resolved, load.path.id);
-    if (resolved.value === true) return meet(resolved.factIds, load.path.id);
+    // Negative (absent) conflicts regardless of coverage; positive meets requires full coverage.
     if (resolved.value === false) return conflict('FACILITY_UNAVAILABLE', resolved.factIds, load.path.id);
+    if (resolved.value === true) {
+      if (resolved.partialCoverage) return unknown('PARTIAL_TEMPORAL_COVERAGE', resolved.factIds, load.path.id);
+      return meet(resolved.factIds, load.path.id);
+    }
     return unknown('MISSING_FACT', resolved.factIds, load.path.id);
   });
   return aggregateAndChecks([evaluateReachability(load, profile, ctx), ...featureChecks]);
@@ -431,19 +492,31 @@ function resolveProperty(facts: readonly AccessFact[], ctx: EvalContext): Resolu
   if (facts.length === 0) {
     return { ok: false, status: 'unknown', reasonCode: 'MISSING_FACT', factIds: [] };
   }
-  const usable = facts.filter((fact) => coverageOf(fact, ctx) !== 'outside');
+  const usable = facts.filter((fact) => { const c = coverageOf(fact, ctx); return c !== 'outside'; });
   if (usable.length === 0) {
     return { ok: false, status: 'unknown', reasonCode: 'MISSING_FACT', factIds: facts.map((fact) => fact.id) };
   }
 
-  const fresh: AccessFact[] = [];
+  const freshFull: AccessFact[] = [];
+  const freshPartial: AccessFact[] = [];
   const stale: AccessFact[] = [];
   const missing: AccessFact[] = [];
   for (const fact of usable) {
-    if (fact.state !== 'known' || fact.value === null || coverageOf(fact, ctx) === 'invalid') missing.push(fact);
-    else if (!isFactFresh(fact, ctx.evaluationTimeMs)) stale.push(fact);
-    else fresh.push(fact);
+    const cov = coverageOf(fact, ctx);
+    if (fact.state !== 'known' || fact.value === null || cov === 'invalid') {
+      missing.push(fact);
+    } else if (!isFactFresh(fact, ctx.evaluationTimeMs)) {
+      stale.push(fact);
+    } else if (cov === 'partial') {
+      freshPartial.push(fact);
+    } else {
+      freshFull.push(fact);
+    }
   }
+
+  const fresh = [...freshFull, ...freshPartial];
+  // Positive evidence from a fully-covering fact overrides partial-only evidence.
+  const partialOnly = freshFull.length === 0 && freshPartial.length > 0;
 
   const distinct: Array<NonNullable<AccessFact['value']>> = [];
   for (const fact of fresh) {
@@ -465,6 +538,7 @@ function resolveProperty(facts: readonly AccessFact[], ctx: EvalContext): Resolu
       value: agreed,
       factIds: fresh.map((fact) => fact.id),
       explicitWindow: fresh.some((fact) => fact.appliesFrom !== undefined && fact.appliesUntil !== undefined),
+      partialCoverage: partialOnly,
     };
   }
   if (stale.length > 0) {
@@ -473,7 +547,7 @@ function resolveProperty(facts: readonly AccessFact[], ctx: EvalContext): Resolu
   return { ok: false, status: 'unknown', reasonCode: 'MISSING_FACT', factIds: missing.map((fact) => fact.id) };
 }
 
-function coverageOf(fact: AccessFact, ctx: EvalContext): 'current' | 'window' | 'outside' | 'invalid' {
+function coverageOf(fact: AccessFact, ctx: EvalContext): 'current' | 'window' | 'partial' | 'outside' | 'invalid' {
   const hasFrom = fact.appliesFrom !== undefined;
   const hasUntil = fact.appliesUntil !== undefined;
   if (hasFrom !== hasUntil || fact.appliesFrom === undefined || fact.appliesUntil === undefined) {
@@ -482,7 +556,10 @@ function coverageOf(fact: AccessFact, ctx: EvalContext): 'current' | 'window' | 
   const from = Date.parse(fact.appliesFrom);
   const until = Date.parse(fact.appliesUntil);
   if (Number.isNaN(from) || Number.isNaN(until) || from >= until) return 'invalid';
-  if (ctx.visitStartMs < until && ctx.visitEndMs > from) return 'window';
+  // Full containment: window must span the entire visit period
+  if (from <= ctx.visitStartMs && until >= ctx.visitEndMs) return 'window';
+  // Partial overlap: window touches the visit but does not fully contain it
+  if (ctx.visitStartMs < until && ctx.visitEndMs > from) return 'partial';
   return 'outside';
 }
 

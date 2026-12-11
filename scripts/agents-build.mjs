@@ -476,37 +476,11 @@ export function registerActions(actions) {
 }
 
 async function writeCoordinatorActions(dest) {
-  const siteActions = `import { evaluate } from '/vendor-evaluate.js';
+  // Import the bundled access-engine directly inside the bridge iframe.
+  // Do NOT depend on a parent-page global — the React SPA never sets
+  // __accessrelayEvaluatePublicCase, and bridge iframes cannot see parent globals.
+  const bridgeEvaluate = `import { evaluate } from '../evaluate-browser.js';
 
-export function registerActions(actions) {
-  actions.register({
-    name: 'evaluate_public_case',
-    description:
-      'Stateless evaluation of a caller-supplied public requirement profile and access snapshot. Does not read the current visitor private state.',
-    effect: 'read',
-    availability: 'bridge',
-    callerOrigins: ['*'],
-    timeoutMs: 10000,
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['profile', 'snapshot', 'evaluationTime'],
-      properties: {
-        profile: { type: 'object', additionalProperties: true, properties: {} },
-        snapshot: { type: 'object', additionalProperties: true, properties: {} },
-        evaluationTime: { type: 'string', minLength: 1, maxLength: 40 },
-      },
-    },
-    execute: async (args) => {
-      const assessments = evaluate(args.profile, args.snapshot, args.evaluationTime);
-      return { assessments };
-    },
-  });
-}
-`;
-  // evaluate import from a browser bundle path is awkward in static sites.
-  // Provide a local thin evaluate bridge that posts to the coordinator page helper instead.
-  const localEvaluate = `// Local coordinator evaluate action. Uses the page-injected AccessRelay engine.
 // Profile/snapshot travel as JSON strings because the runtime action schema subset
 // rejects open objects (additionalProperties must be false).
 export function registerActions(actions) {
@@ -529,22 +503,16 @@ export function registerActions(actions) {
       },
     },
     execute: async (args) => {
-      const fn = globalThis.__accessrelayEvaluatePublicCase;
-      if (typeof fn !== 'function') {
-        throw new Error('evaluate_public_case is unavailable in this frame.');
-      }
-      return fn({
-        profile: JSON.parse(args.profileJson),
-        snapshot: JSON.parse(args.snapshotJson),
-        evaluationTime: args.evaluationTime,
-      });
+      const profile = JSON.parse(args.profileJson);
+      const snapshot = JSON.parse(args.snapshotJson);
+      const assessments = evaluate(profile, snapshot, args.evaluationTime);
+      return { assessments };
     },
   });
 }
 `;
-  await writeFile(path.join(dest, 'site-actions.js'), localEvaluate);
-  await writeFile(path.join(dest, 'bridge/bridge-actions.js'), localEvaluate);
-  void siteActions;
+  await writeFile(path.join(dest, 'site-actions.js'), bridgeEvaluate);
+  await writeFile(path.join(dest, 'bridge/bridge-actions.js'), bridgeEvaluate);
 }
 
 async function writeIndexHtml(dest, site) {

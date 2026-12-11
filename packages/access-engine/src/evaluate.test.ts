@@ -866,3 +866,163 @@ describe('unknown requirements, monotonicity, and reporting', () => {
     )).toThrow(ContractValidationError);
   });
 });
+
+describe('cross-route joint evaluation (bug 1)', () => {
+  it('does not meet when no single path satisfies all required constraints together', () => {
+    // path A: step-free but only 70cm
+    // path B: 100cm but has steps
+    // Both step_free AND width≥85 required; neither path satisfies both → NOT meets
+    const snapshot = scene({
+      segments: [
+        { id: 'seg-a', from: 'ent-main', to: 'gal-1', stepFree: true, widthCm: 70 },
+        { id: 'seg-b', from: 'ent-side', to: 'gal-1', stepFree: false, widthCm: 100 },
+      ],
+      paths: [
+        { id: 'p-main', from: 'ent-main', to: 'gal-1', segmentIds: ['seg-a'] },
+        { id: 'p-side', from: 'ent-side', to: 'gal-1', segmentIds: ['seg-b'] },
+      ],
+    });
+    const result = run([stepReq(), widthReq(85)], snapshot);
+    // per-requirement UI checks may show individual meets, but overall must reflect
+    // that no single path satisfies both constraints jointly
+    expect(result.status).toBe('conflicts');
+  });
+
+  it('meets when at least one path satisfies all constraints together', () => {
+    // path A: step-free and 90cm (satisfies both)
+    // path B: steps and 70cm (satisfies neither)
+    const snapshot = scene({
+      segments: [
+        { id: 'seg-a', from: 'ent-main', to: 'gal-1', stepFree: true, widthCm: 90 },
+        { id: 'seg-b', from: 'ent-side', to: 'gal-1', stepFree: false, widthCm: 70 },
+      ],
+      paths: [
+        { id: 'p-main', from: 'ent-main', to: 'gal-1', segmentIds: ['seg-a'] },
+        { id: 'p-side', from: 'ent-side', to: 'gal-1', segmentIds: ['seg-b'] },
+      ],
+    });
+    const result = run([stepReq(), widthReq(85)], snapshot);
+    expect(result.status).toBe('meets');
+  });
+
+  it('stays unknown when only one satisfying path exists but inventory is incomplete', () => {
+    const snapshot = scene({
+      pathInventoryComplete: false,
+      segments: [
+        { id: 'seg-a', from: 'ent-main', to: 'gal-1', stepFree: true, widthCm: 70 },
+        { id: 'seg-b', from: 'ent-side', to: 'gal-1', stepFree: false, widthCm: 100 },
+      ],
+      paths: [
+        { id: 'p-main', from: 'ent-main', to: 'gal-1', segmentIds: ['seg-a'] },
+        { id: 'p-side', from: 'ent-side', to: 'gal-1', segmentIds: ['seg-b'] },
+      ],
+    });
+    // Both paths fail their respective joint evaluation, inventory incomplete → unknown
+    const result = run([stepReq(), widthReq(85)], snapshot);
+    expect(result.status).toBe('unknown');
+  });
+});
+
+describe('future observedAt (bug 2)', () => {
+  it('does not treat a future-observed fact as fresh', () => {
+    const futureFact = fact({
+      id: 'f-future',
+      subjectId: 'seg-main',
+      property: 'clear_width_cm',
+      value: 90,
+      observedAt: '2026-12-08T11:00:00.000Z', // after T0 (10:00)
+      validUntil: '2026-12-31T00:00:00.000Z',
+    });
+    expect(isFactFresh(futureFact, Date.parse(T0))).toBe(false);
+  });
+
+  it('treats a future-observed width as stale', () => {
+    // observedAt is 11:00, evaluationTime is T0 (10:00) → future observation → stale
+    const result = run(
+      [widthReq(85)],
+      corridor({ width: { observedAt: '2026-12-08T11:00:00.000Z' } }),
+      T0,
+    );
+    expect(check(result, 'req-width')).toMatchObject({ status: 'unknown', reasonCode: 'STALE_FACT' });
+  });
+
+  it('treats NaN observedAt as not fresh', () => {
+    const nanFact = fact({
+      id: 'f-nan',
+      subjectId: 'seg-main',
+      property: 'clear_width_cm',
+      value: 90,
+      observedAt: 'not-a-date',
+      validUntil: '2026-12-31T00:00:00.000Z',
+    });
+    expect(isFactFresh(nanFact, Date.parse(T0))).toBe(false);
+  });
+});
+
+describe('partial temporal coverage (bug 3)', () => {
+  // Visit is 10:30–12:00 (from run() default)
+
+  it('does not support meets when the fact window only partially covers the visit', () => {
+    // window 10:30–10:35 only partially covers visit 10:30–12:00
+    const result = run(
+      [widthReq(80)],
+      corridor({
+        width: {
+          appliesFrom: '2026-12-08T10:30:00.000Z',
+          appliesUntil: '2026-12-08T10:35:00.000Z',
+        },
+      }),
+    );
+    expect(result.status).toBe('unknown');
+    expect(check(result, 'req-width')).toMatchObject({
+      status: 'unknown',
+      reasonCode: 'PARTIAL_TEMPORAL_COVERAGE',
+    });
+  });
+
+  it('still conflicts when a negative (step present) fact partially overlaps the visit', () => {
+    // step present, window only 10:30–10:35 → still conflicts
+    const result = run(
+      [stepReq()],
+      corridor({
+        step: {
+          value: false,
+          appliesFrom: '2026-12-08T10:30:00.000Z',
+          appliesUntil: '2026-12-08T10:35:00.000Z',
+        },
+      }),
+    );
+    expect(result.status).toBe('conflicts');
+    expect(check(result, 'req-step').reasonCode).toBe('STEP_PRESENT');
+  });
+
+  it('still conflicts when a narrow width fact partially overlaps the visit', () => {
+    const result = run(
+      [widthReq(80)],
+      corridor({
+        width: {
+          value: 70,
+          appliesFrom: '2026-12-08T10:30:00.000Z',
+          appliesUntil: '2026-12-08T10:35:00.000Z',
+        },
+      }),
+    );
+    expect(result.status).toBe('conflicts');
+    expect(check(result, 'req-width').reasonCode).toBe('WIDTH_BELOW_REQUIREMENT');
+  });
+
+  it('meets when the fact window fully contains the visit', () => {
+    // window 10:00–13:00 fully contains visit 10:30–12:00
+    const result = run(
+      [widthReq(80)],
+      corridor({
+        width: {
+          appliesFrom: '2026-12-08T10:00:00.000Z',
+          appliesUntil: '2026-12-08T13:00:00.000Z',
+        },
+      }),
+    );
+    expect(result.status).toBe('meets');
+    expect(check(result, 'req-width').reasonCode).toBe('SUPPORTED');
+  });
+});

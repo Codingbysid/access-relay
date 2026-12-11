@@ -22,7 +22,7 @@
     "base_url": "https://access-relay-962205274260.asia-south1.run.app/api/v1/inference/v1",
     "mock": false,
     "publisher_funded": true,
-    "byok_router": "http://127.0.0.1:8790/v1"
+    "byok_router": "https://openrouter.ai/api/v1"
   },
   "allowed_peers": [
     "https://museum-five-sable.vercel.app",

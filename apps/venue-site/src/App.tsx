@@ -347,6 +347,11 @@ export function App() {
       </header>
 
       <main id="main-content" tabIndex={-1} className="workspace">
+        <div className="venue-scene" aria-hidden="true">
+          <img src="/media/venue-atmosphere.jpg" alt="" loading="lazy" />
+          <img src="/media/demo-entrance.jpg" alt="" loading="lazy" />
+        </div>
+
         <div className="editor-header">
           <div>
             <p className="eyebrow">Venue access editor</p>

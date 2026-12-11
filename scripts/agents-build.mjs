@@ -1,7 +1,16 @@
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+
+async function pathExists(target) {
+  try {
+    await access(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const vendorRuntime = path.join(root, 'vendor/agentic-web/skills/agentify-website/runtime');
@@ -646,6 +655,16 @@ function runPnpm(args, env, failureMessage) {
 /** Mirror protocol files into apps/coordinator/public for Vite dev/preview. */
 async function syncCoordinatorPublicArtifacts(siteDest) {
   const publicDir = path.join(root, 'apps/coordinator/public');
+  const mediaDir = path.join(publicDir, 'media');
+  const mediaBackup = path.join(root, 'artifacts', 'coordinator-media-backup');
+
+  // Preserve demo atmosphere images across the public/ wipe.
+  if (await pathExists(mediaDir)) {
+    await rm(mediaBackup, { recursive: true, force: true });
+    await mkdir(path.dirname(mediaBackup), { recursive: true });
+    await cp(mediaDir, mediaBackup, { recursive: true });
+  }
+
   await rm(publicDir, { recursive: true, force: true });
   await mkdir(publicDir, { recursive: true });
 
@@ -663,6 +682,12 @@ async function syncCoordinatorPublicArtifacts(siteDest) {
   for (const name of entries) {
     await cp(path.join(siteDest, name), path.join(publicDir, name), { recursive: true });
   }
+
+  if (await pathExists(mediaBackup)) {
+    await cp(mediaBackup, path.join(publicDir, 'media'), { recursive: true });
+    await rm(mediaBackup, { recursive: true, force: true });
+  }
+
   console.log('synced agent artifacts → apps/coordinator/public/');
 }
 

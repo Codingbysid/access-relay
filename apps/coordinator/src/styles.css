@@ -698,6 +698,56 @@ textarea {
   color: var(--text-muted);
 }
 
+.itinerary-scene {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr 0.75fr;
+  gap: 0.45rem;
+  margin: 0 0 1rem;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.itinerary-scene img {
+  display: block;
+  width: 100%;
+  height: 7.5rem;
+  object-fit: cover;
+  filter: saturate(0.92) contrast(1.02);
+}
+
+@media (max-width: 720px) {
+  .itinerary-scene {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .itinerary-scene img:first-child {
+    grid-column: 1 / -1;
+    height: 8.5rem;
+  }
+}
+
+.stop-media {
+  position: relative;
+  height: 7rem;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.stop-media__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.stop-media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(15, 28, 26, 0.28), transparent 55%);
+  pointer-events: none;
+}
+
 /* Stop / Evidence Cards */
 .evidence-card,
 .stop-placeholder-card {

@@ -409,6 +409,33 @@ textarea {
   margin: 1.75rem auto 3.5rem;
 }
 
+.venue-scene {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 0.45rem;
+  margin: 0 0 1.25rem;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.venue-scene img {
+  display: block;
+  width: 100%;
+  height: 8rem;
+  object-fit: cover;
+  filter: saturate(0.92) contrast(1.02);
+}
+
+@media (max-width: 720px) {
+  .venue-scene {
+    grid-template-columns: 1fr;
+  }
+
+  .venue-scene img {
+    height: 7rem;
+  }
+}
+
 .editor-header {
   display: flex;
   flex-wrap: wrap;

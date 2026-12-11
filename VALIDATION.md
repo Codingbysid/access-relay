@@ -13,7 +13,7 @@
 | Who ran them | Builder-facilitated scripts (not independent hired advocates). Labeled honestly below so Impact Story claims stay bounded. |
 | Script budget | Planner ~15 minutes intended; staff editor ~5 minutes intended |
 | Timing | Wall-clock for core path with deliberate reading pauses on consent + evidence (see seconds below). Ordinary multi-site research baselines are qualitative estimates, not stopwatch comparisons. |
-| Demo vs real | Synthetic venues stay `dataMode: demo` / UI **Demo data**. §4b café pack is labeled **Gemini-generated** imagery; untaped facts stay `unknown` — never guessed from marketing copy. |
+| Demo vs real | Synthetic venues stay `dataMode: demo` / UI **Demo data**. §4b café pack uses **licensed real photos** (not operator-published facts); untaped widths stay `unknown` — never guessed from marketing copy. |
 
 ## 1. Hypotheses Evaluated
 
@@ -65,55 +65,54 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 | Riverside Café | `cafe-riverside` | Front/toilet clear width **95 cm** (seed); step-free true; grab rails **unknown** after S2; hours 08:00–16:00 | Grab rails intentionally unknown pending re-check |
 | Market Café | `cafe-market` | Front/toilet clear width **80 cm** (seed); step-free true | Used in P2 to provoke width conflicts at 95 cm requirement |
 
-### 4b. Local café photo audit (final sheet — 2026-12-11)
+### 4b. Local café photo audit (final sheet — 2026-12-11, photos refreshed)
 
-**Honesty label (required):** The evidence pack in [`docs/validation/photos/`](docs/validation/photos/) is **Gemini-generated documentary imagery** assembled for the Impact Story (copied from local `Downloads/pics/` and renamed). It is **not** a live Cloud Run venue (`dataMode: operator_reported` / `measured`), **not** staff-consented publication of a named trading venue, and **must not** be confused with §4a demo fixtures. Readings below are what the photos show; anything not clearly evidenced stays **`unknown`**.
+**Honesty label (required):** The evidence pack in [`docs/validation/photos/`](docs/validation/photos/) is **licensed real photography** (CC BY / Pexels / Unsplash / Wikimedia — see [`docs/validation/CREDITS.md`](docs/validation/CREDITS.md)). It is **illustrative typology**, **not** a live Cloud Run venue (`dataMode: operator_reported` / `measured`), **not** staff-consented publication of a named trading venue, and **must not** be confused with §4a demo fixtures. Anything not clearly evidenced stays **`unknown`**. Clear-width cm is **not** claimed from stock photos.
 
 | Field | Record |
 | --- | --- |
 | **Venue (working title)** | Independent café — trading name **withheld** until an operator publishes under AccessRelay |
-| **Locale context** | Bengaluru-area café typology (Impact Story); photos are generated documentary stills, not a GPS-tagged site visit |
-| **Audit date** | 2026-12-11 |
-| **Evidence pack** | See photo table below + [`docs/validation/README.md`](docs/validation/README.md) |
+| **Locale context** | Café / cultural-venue accessibility typology for the Impact Story; stock stills are **not** a GPS-tagged site visit |
+| **Audit date** | 2026-12-11 (pack refreshed same day with licensed real photos) |
+| **Evidence pack** | See photo table below + [`docs/validation/README.md`](docs/validation/README.md) + [`CREDITS.md`](docs/validation/CREDITS.md) |
 | **Intended future basis (when onboarded)** | Tape + walkthrough → `basis: measured` or staff-confirmed `operator_reported`; `dataMode: operator_reported` |
 
 #### Photo inventory
 
 | # | File | What it shows for the audit |
 | --- | --- | --- |
-| 01 | [`01-entrance-clear-width-tape.jpeg`](docs/validation/photos/01-entrance-clear-width-tape.jpeg) | Yellow tape across a **single-leaf** black-framed entrance held open; illustrated clear opening **~85 cm**. **Caution:** Gemini tape digits can look garbled — prefer a real phone photo for Devpost hero use. **Raised threshold / small step-up** — that leaf is **not** step-free. |
-| 02 | [`02-accessible-toilet-grab-rails.jpeg`](docs/validation/photos/02-accessible-toilet-grab-rails.jpeg) | Door marked **ACCESSIBLE TOILET** (ISA). Room shows toilet **present**, wall + fold-down **grab rails** installed, basin, lever handle. **Toilet-door clear width not taped** → remains **unknown**. |
-| 03 | [`03-planner-walkthrough-scene.jpeg`](docs/validation/photos/03-planner-walkthrough-scene.jpeg) | Planner walkthrough illustration (wheelchair user + companion at laptop). **Not a venue fact source.** |
-| 04 | [`04-opening-hours-signage.jpeg`](docs/validation/photos/04-opening-hours-signage.jpeg) | Glass-door hours: **Mon–Fri 08:00–18:00**, **Sat 09:00–17:00**, **Sun 10:00–16:00**. Marketing line: “Step-free access & accessible facilities inside” — treated as **claim text**, not proof. |
-| 05 | [`05-step-free-double-door-entrance.jpeg`](docs/validation/photos/05-step-free-double-door-entrance.jpeg) | **Double glass doors** open with **flush** metal threshold, ISA sign on brick pier. Alternate entrance appears step-free; **clear width not taped** on this opening → width **unknown** for this leaf pair. |
+| 01 | [`01-doorway-clear-width-measure.jpeg`](docs/validation/photos/01-doorway-clear-width-measure.jpeg) | Contractor measuring a doorway with yellow tape. Shows the **measurement process** — tape digits not treated as a published cm reading → clear width stays **unknown**. |
+| 02 | [`02-accessible-toilet-grab-rails.jpeg`](docs/validation/photos/02-accessible-toilet-grab-rails.jpeg) | Accessible toilet with wall **grab rails** visible. Toilet **present**; toilet-door clear width **not taped** → **unknown**. |
+| 03 | [`03-cafe-portable-ramp-access.jpeg`](docs/validation/photos/03-cafe-portable-ramp-access.jpeg) | Power wheelchair at a café doorway with a **portable metal ramp** over a step. Step-free approach illustrated for that leaf. |
+| 04 | [`04-cafe-entrance-portable-ramp.jpeg`](docs/validation/photos/04-cafe-entrance-portable-ramp.jpeg) | Café/bistro doorway with a deployed **portable ramp** (Les Alizés typology). Entrance step-free for that leaf; interior path still **unknown**. |
+| 05 | [`05-accessible-isa-signage.jpeg`](docs/validation/photos/05-accessible-isa-signage.jpeg) | ISA **ACCESSIBLE** wall sign. Signage only — not a facility proof by itself. |
 
 #### Fact sheet (three-state; unknowns preserved)
 
 | Fact | Value / state | Evidence | Notes |
 | --- | --- | --- | --- |
-| Entrance A clear width (`clear_width_cm`) | **85** (illustrated) / treat as **known only within this photo pack** | Photo 01 tape at frame | ±1 cm photo-reading uncertainty; **not** written to production API |
-| Entrance A step-free | **false** (conflicts for this leaf) | Photo 01 raised threshold | Do not let hours-door marketing override this |
-| Entrance B clear width | **unknown** | Photo 05 (no tape) | Double-leaf looks wide; width still untaped |
-| Entrance B step-free | **true** (illustrated for this leaf) | Photo 05 flush threshold + ISA | Path inventory incomplete until toilet route walked end-to-end |
-| Step-free continuity entrance→seating→toilet | **unknown** | Partial only (01/02/05) | Interior corridors / turns not fully evidenced |
+| Entrance clear width (`clear_width_cm`) | **unknown** | Photo 01 (tape present, digits not claimed) | Do **not** invent cm; named-venue phone tape shot still needed for “measured” claims |
+| Entrance step-free (ramp leaf) | **true** (illustrated for that leaf) | Photos 03 / 04 portable ramps | Applies to the photographed approach only; portable ≠ permanent fixture |
+| Step-free continuity entrance→seating→toilet | **unknown** | Partial (02/03/04) | Interior corridors / turns not fully evidenced |
 | Lift | **unknown** | Not shown | Do not assume single-storey |
-| Toilet present | **true** | Photo 02 | Labeled accessible toilet |
-| Toilet grab rails | **true** | Photo 02 | Horizontal + fold-down rails visible |
-| Toilet door clear width (cm) | **unknown** | Photo 02 (no tape on leaf) | Icon ≠ measurement |
-| Opening hours | **Mon–Fri 08:00–18:00; Sat 09:00–17:00; Sun 10:00–16:00** | Photo 04 | Time zone not printed on sign → keep **unknown** until staff state it |
+| Toilet present | **true** | Photo 02 | Grab-rail toilet room visible |
+| Toilet grab rails | **true** | Photo 02 | Rails visible |
+| Toilet door clear width (cm) | **unknown** | Photo 02 (no tape on leaf) | Feature ≠ measurement |
+| Opening hours | **unknown** | Not shown in refreshed pack | Keep unknown until staff publish |
+| ISA / accessible signage | **true** (sign present) | Photo 05 | Sign ≠ route inventory |
 | Travel / street / curb cuts | **not checked** | — | Permanent product limitation |
 
 #### How this relates to AccessRelay evaluation
 
-- A visitor requiring **≥85 cm** and **step-free** would see Entrance A **conflict** on step-free even if width meets; Entrance B may be **unknown** on width and **meets** on step-free illustration — overall stop stays **needs confirmation** until path inventory + taped B width exist.
-- Marketing copy on Photo 04 must **not** auto-promote `step_free=true` for every entrance (Photo 01 contradicts for leaf A).
+- Photos support **feature presence** (measurement process, grab rails, portable ramp, ISA sign) while keeping **clear width unknown** until a readable taped doorway exists — matching three-state honesty.
+- A portable ramp (Photos 03/04) must **not** be treated as permanent step-free infrastructure without staff confirmation.
 - These facts stay in the validation pack only until a consenting operator publishes an `operator_reported` / `measured` snapshot — demo venues in §4a remain separate.
 
 ## 5. Honest Limitations
 
 - Sample size is small (3 planner scripts, 2 staff sessions); findings guide UX iteration rather than proving generalizable time savings.
 - Participants were **builder-facilitated personas / demo staff**, not yet independent disability advocates or unrelated venue employees. Recruit ≥3 advocates + ≥2 external staff before claiming broader Impact Story evidence.
-- Section 4b photo pack is **AI-generated documentary imagery**, not a GPS-verified staff-published venue. Illustrated tape (~85 cm) and restroom features are pack-local only until an operator onboards.
+- Section 4b photo pack is **licensed real photography used illustratively**, not a GPS-verified staff-published venue. Clear width stays **unknown** until a taped doorway photo exists; restroom/ramp features are pack-local only until an operator onboards.
 - Street-level travel, curb cuts, and transport between stops remain explicitly **not checked**.
 - Unmodeled factors (turning radius, transfer side, ramp gradient, Changing Places, sensory/quiet-room guarantees) remain **unassessed** until modeled with community input.
 - Staff venue switcher field-label mismatch (S2) should be fixed before asking non-technical café operators to maintain production data.
@@ -122,5 +121,5 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 
 1. Visitors can compare published cm widths and see **meets / conflicts / needs confirmation** without sending requirement profiles to venues.
 2. Staff can publish a lift outage in one revision with an immutable history — hypothesis 3 holds for the demo staff path.
-3. Honesty mechanisms work when used: **Demo data** badges, **unknown** grab rails, unassessed quiet room, travel disclaimer; Photo 01’s raised threshold vs Photo 04’s “step-free” marketing shows why icons/copy must not override evidence.
-4. Photo pack (§4b) closes the illustrative local-café audit for submission visuals; next bar is a **named consenting operator** publishing `operator_reported` / `measured` facts, plus P3 Deny/backdrop polish and S2 venue-specific field labels.
+3. Honesty mechanisms work when used: **Demo data** badges, **unknown** grab rails, unassessed quiet room, travel disclaimer; stock feature photos never invent clear-width centimetres.
+4. Photo pack (§4b) closes the illustrative local-café audit for submission visuals; next bar is a **named consenting operator** publishing `operator_reported` / `measured` facts (plus a real taped doorway phone photo), P3 Deny/backdrop polish, and S2 venue-specific field labels.

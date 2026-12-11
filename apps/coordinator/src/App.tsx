@@ -516,6 +516,13 @@ export function App() {
               </div>
             </div>
 
+            <div className="itinerary-scene" aria-hidden="true">
+              <img src="/media/demo-entrance.jpg" alt="" loading="lazy" />
+              <img src="/media/stop-museum.jpg" alt="" loading="lazy" />
+              <img src="/media/stop-cafe.jpg" alt="" loading="lazy" />
+              <img src="/media/demo-sign.jpg" alt="" loading="lazy" />
+            </div>
+
             <p className="travel-notice" role="note">
               <span aria-hidden="true">ℹ</span>
               <span>
@@ -575,9 +582,27 @@ export function App() {
                           (entry) => entry.stopId === stop.stopId && entry.venueId === stop.venueId,
                         )}
                         questions={stopQuestions}
+                        mediaSrc={
+                          stop.stopId === 'stop-museum'
+                            ? '/media/stop-museum.jpg'
+                            : '/media/stop-cafe.jpg'
+                        }
+                        mediaAlt=""
                       />
                     ) : (
                       <div className="stop-placeholder-card">
+                        <div className="stop-media" aria-hidden="true">
+                          <img
+                            className="stop-media__img"
+                            src={
+                              stop.stopId === 'stop-museum'
+                                ? '/media/stop-museum.jpg'
+                                : '/media/stop-cafe.jpg'
+                            }
+                            alt=""
+                            loading="lazy"
+                          />
+                        </div>
                         <div className="evidence-toggle">
                           <div className="stop-title-group">
                             <span className="stop-number stop-number--muted" aria-hidden="true">

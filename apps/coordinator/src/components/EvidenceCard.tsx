@@ -56,6 +56,9 @@ type Props = {
   evidence: StopEvidence;
   comparison?: StopComparison;
   questions: DraftConfirmationQuestion[];
+  /** Decorative atmosphere image for the stop (not a published fact). */
+  mediaSrc?: string;
+  mediaAlt?: string;
 };
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -92,6 +95,8 @@ export function EvidenceCard({
   evidence,
   comparison,
   questions,
+  mediaSrc,
+  mediaAlt = '',
 }: Props) {
   const [open, setOpen] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -123,6 +128,11 @@ export function EvidenceCard({
 
   return (
     <article className={`evidence-card${changed ? ' evidence-changed' : ''}`}>
+      {mediaSrc ? (
+        <div className="stop-media" aria-hidden={mediaAlt ? undefined : true}>
+          <img className="stop-media__img" src={mediaSrc} alt={mediaAlt} loading="lazy" />
+        </div>
+      ) : null}
       <header className="evidence-header">
         <button
           type="button"

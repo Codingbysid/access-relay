@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { evaluate } from '@accessrelay/access-engine';
 import type { AccessSnapshot, Assessment, RequirementProfile } from '@accessrelay/contracts';
+import { ActionBridgeClient } from '../lib/action-bridge.js';
 import { CAFES_ORIGIN, MUSEUM_ORIGIN } from '../lib/config.js';
 import type { StopEvidence } from '../types.js';
 
@@ -53,7 +54,10 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
   const [tab, setTab] = useState<TabId>('artifacts');
   const [hashes, setHashes] = useState<Record<string, string>>({});
   const [assessments, setAssessments] = useState<Assessment[] | null>(null);
+  const [bridgeAssessments, setBridgeAssessments] = useState<Assessment[] | null>(null);
   const [simError, setSimError] = useState<string | null>(null);
+  const [bridgeError, setBridgeError] = useState<string | null>(null);
+  const [bridgeBusy, setBridgeBusy] = useState(false);
 
   const origins = useMemo<OriginArtifacts[]>(
     () => [
@@ -142,10 +146,44 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
       setSimError('Load venue evidence first (Plan outing), then re-run the simulator.');
       return;
     }
-    // Same deterministic path as bridge action evaluate_public_case — no PrivatePlannerState.
+    // Local in-process path for quick review — not proof of bridge wiring.
     const snapshot = museum.snapshot as AccessSnapshot;
     const result = evaluate(SAMPLE_EXTERNAL_PROFILE, snapshot, SAMPLE_EXTERNAL_PROFILE.visit.startsAt);
     setAssessments(result);
+  }
+
+  async function runLiveBridgeEvaluate() {
+    setBridgeError(null);
+    setBridgeAssessments(null);
+    const museum = evidence.find((item) => item.venueId === 'museum-demo') ?? evidence[0];
+    if (!museum) {
+      setBridgeError('Load venue evidence first (Plan outing), then re-run the live bridge call.');
+      return;
+    }
+    setBridgeBusy(true);
+    const bridgeUrl = `${coordinatorOrigin()}/bridge/action-bridge.html`;
+    const client = new ActionBridgeClient(bridgeUrl, 'AccessRelay Coordinator');
+    try {
+      await client.connect();
+      const raw = (await client.request('execute', {
+        name: 'evaluate_public_case',
+        args: {
+          profileJson: JSON.stringify(SAMPLE_EXTERNAL_PROFILE),
+          snapshotJson: JSON.stringify(museum.snapshot),
+          evaluationTime: SAMPLE_EXTERNAL_PROFILE.visit.startsAt,
+        },
+        requestId: `inspector-bridge-${Date.now().toString(36)}`,
+      })) as { assessments?: Assessment[] };
+      if (!raw?.assessments || !Array.isArray(raw.assessments)) {
+        throw new Error('Bridge evaluate_public_case returned no assessments array.');
+      }
+      setBridgeAssessments(raw.assessments);
+    } catch (error) {
+      setBridgeError(error instanceof Error ? error.message : String(error));
+    } finally {
+      client.dispose();
+      setBridgeBusy(false);
+    }
   }
 
   if (!open) return null;
@@ -268,17 +306,33 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
                 Simulated caller: <code>https://hotel-concierge.example</code> invoking AccessRelay
                 coordinator action <code>evaluate_public_case</code>.
               </p>
-              <button
-                type="button"
-                className="btn-primary"
-                aria-label="Run evaluate_public_case simulator"
-                onClick={runExternalAgentSimulation}
-              >
-                Run evaluate_public_case
-              </button>
+              <div className="protocol-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  aria-label="Run local simulator"
+                  onClick={runExternalAgentSimulation}
+                >
+                  Run local simulator
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  aria-label="Run via live bridge iframe"
+                  disabled={bridgeBusy}
+                  onClick={() => void runLiveBridgeEvaluate()}
+                >
+                  {bridgeBusy ? 'Running live bridge…' : 'Run via live bridge iframe'}
+                </button>
+              </div>
               {simError ? (
                 <p className="inline-error" role="alert">
                   {simError}
+                </p>
+              ) : null}
+              {bridgeError ? (
+                <p className="inline-error" role="alert" data-testid="evaluate-bridge-error">
+                  {bridgeError}
                 </p>
               ) : null}
             </section>
@@ -304,13 +358,27 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
             </section>
 
             <section className="protocol-section" aria-live="polite">
-              <h3>Returned Assessment JSON</h3>
+              <h3>Local simulator Assessment JSON</h3>
               {assessments ? (
                 <pre data-testid="evaluate-public-case-result">
                   {JSON.stringify({ assessments }, null, 2)}
                 </pre>
               ) : (
-                <p className="sidebar-lede">Run the simulator to render structured assessments.</p>
+                <p className="sidebar-lede">Run the local simulator to render structured assessments.</p>
+              )}
+            </section>
+
+            <section className="protocol-section" aria-live="polite">
+              <h3>Live bridge iframe Assessment JSON</h3>
+              {bridgeAssessments ? (
+                <pre data-testid="evaluate-public-case-bridge-result">
+                  {JSON.stringify({ source: 'live-bridge-iframe', assessments: bridgeAssessments }, null, 2)}
+                </pre>
+              ) : (
+                <p className="sidebar-lede">
+                  Run via the live bridge iframe to prove <code>evaluate_public_case</code> works
+                  without a parent-page global.
+                </p>
               )}
             </section>
           </div>

@@ -1,5 +1,12 @@
 import type { Requirement, RequirementProfile } from '@accessrelay/contracts';
 import type { RequirementDraft } from '../types.js';
+import {
+  isValidCalendarDate,
+  isValidTimeZone,
+  zonedLocalToUtcIso,
+} from './zoned-time.js';
+
+export { isValidTimeZone } from './zoned-time.js';
 
 export const DEFAULT_REQUIREMENT_DRAFTS: RequirementDraft[] = [
   { id: 'req-step', kind: 'step_free', required: true, enabled: true },
@@ -23,16 +30,6 @@ const BASE_TIME_ZONES = [
   'Asia/Kolkata',
   'Asia/Tokyo',
 ] as const;
-
-export function isValidTimeZone(timeZone: string): boolean {
-  if (!timeZone || !timeZone.trim()) return false;
-  try {
-    Intl.DateTimeFormat('en-US', { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export function getCommonTimeZones(): string[] {
   const zones: string[] = [...BASE_TIME_ZONES];
@@ -62,7 +59,7 @@ export function validateVisitFields(visit: {
   endTime: string;
   timeZone: string;
 }): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(visit.date) || Number.isNaN(Date.parse(`${visit.date}T00:00:00.000Z`))) {
+  if (!isValidCalendarDate(visit.date)) {
     return 'Enter a valid visit date (YYYY-MM-DD).';
   }
   if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(visit.startTime)) {
@@ -76,6 +73,12 @@ export function validateVisitFields(visit: {
   }
   if (!isValidTimeZone(visit.timeZone)) {
     return `Select a valid IANA time zone (received "${visit.timeZone}").`;
+  }
+  try {
+    zonedLocalToUtcIso(visit.date, visit.startTime, visit.timeZone);
+    zonedLocalToUtcIso(visit.date, visit.endTime, visit.timeZone);
+  } catch {
+    return 'Visit window is not a valid local civil time in the selected time zone.';
   }
   return null;
 }
@@ -129,8 +132,8 @@ export function buildProfile(
     schemaVersion: '1.0',
     requirements,
     visit: {
-      startsAt: `${visit.date}T${visit.startTime}:00.000Z`,
-      endsAt: `${visit.date}T${visit.endTime}:00.000Z`,
+      startsAt: zonedLocalToUtcIso(visit.date, visit.startTime, visit.timeZone),
+      endsAt: zonedLocalToUtcIso(visit.date, visit.endTime, visit.timeZone),
       timeZone: visit.timeZone,
     },
   };

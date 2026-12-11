@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FACT_PROPERTIES, REASON_CODES, TOILET_FEATURES } from './index.js';
-import { accessFactSchema, accessSnapshotSchema } from './schemas.js';
-import { MAX_PUBLIC_SNAPSHOT_BYTES, validateAccessSnapshot, validateRequirementProfile } from './validate.js';
+import { EVIDENCE_PROPERTIES, EVIDENCE_SOURCE_TYPES, EVIDENCE_VERIFICATION_STATES, FACT_PROPERTIES, REASON_CODES, TOILET_FEATURES, type EvidenceClaim, type VenueEvidenceRecord } from './index.js';
+import { accessFactSchema, accessSnapshotSchema, evidenceClaimSchema, venueEvidenceRecordSchema } from './schemas.js';
+import { MAX_PUBLIC_SNAPSHOT_BYTES, validateAccessSnapshot, validateRequirementProfile, validateVenueEvidenceRecord } from './validate.js';
 
 const SOURCE = {
   url: 'https://museum.example/access',
@@ -86,6 +86,7 @@ describe('contract schemas', () => {
       'FACILITY_UNAVAILABLE',
       'MISSING_FACT',
       'STALE_FACT',
+      'PARTIAL_TEMPORAL_COVERAGE',
       'CONFLICTING_FACTS',
       'UNSUPPORTED_REQUIREMENT',
       'PATH_INCOMPLETE',
@@ -232,5 +233,223 @@ describe('contract schemas', () => {
       visit: { ...profile.visit, endsAt: profile.visit.startsAt },
     });
     expect(result.ok).toBe(false);
+  });
+});
+
+// ── VenueEvidenceRecord tests ─────────────────────────────────────────────────
+
+function claim(patch?: Partial<EvidenceClaim>): EvidenceClaim {
+  return {
+    venueId: 'ChIJN1t_tDeuEmsRUsoyG83frY4',
+    branchName: 'Main Entrance',
+    property: 'step_free_entrance',
+    value: true,
+    state: 'known',
+    sourceUrl: 'https://example.com/accessibility',
+    sourceType: 'official_website',
+    supportingQuote: 'The main entrance is step-free.',
+    retrievedAt: '2026-12-08T10:00:00.000Z',
+    observedOrPublishedAt: '2026-06-01T00:00:00.000Z',
+    verificationState: 'grounded_quote',
+    ...patch,
+  };
+}
+
+function evidenceRecord(patch?: Partial<VenueEvidenceRecord>): VenueEvidenceRecord {
+  return {
+    schemaVersion: '1.0',
+    placeId: 'ChIJN1t_tDeuEmsRUsoyG83frY4',
+    displayName: 'The Example Museum',
+    formattedAddress: '1 Example Street, London, UK',
+    timeZone: 'Europe/London',
+    claims: [claim()],
+    retrievedAt: '2026-12-08T10:00:00.000Z',
+    ...patch,
+  };
+}
+
+describe('VenueEvidenceRecord validation', () => {
+  it('exposes correct enum arrays', () => {
+    expect([...EVIDENCE_PROPERTIES]).toEqual([
+      'step_free_entrance',
+      'clear_width_cm',
+      'accessible_toilet',
+      'toilet_grab_rails',
+      'lift_state',
+      'accessible_parking',
+      'ramp_access',
+    ]);
+    expect([...EVIDENCE_SOURCE_TYPES]).toEqual([
+      'google_places',
+      'official_website',
+      'agentic_venue',
+      'staff_published',
+    ]);
+    expect([...EVIDENCE_VERIFICATION_STATES]).toEqual([
+      'unverified',
+      'grounded_quote',
+      'listing_flag',
+      'staff_confirmed',
+    ]);
+    expect(evidenceClaimSchema.properties.property.enum).toEqual([...EVIDENCE_PROPERTIES]);
+    expect(venueEvidenceRecordSchema.properties.schemaVersion).toMatchObject({ const: '1.0' });
+  });
+
+  it('accepts a valid evidence record', () => {
+    expect(validateVenueEvidenceRecord(evidenceRecord()).ok).toBe(true);
+  });
+
+  it('accepts a record using venueId instead of placeId', () => {
+    const record = evidenceRecord({ placeId: undefined, venueId: 'museum-example' });
+    expect(validateVenueEvidenceRecord(record).ok).toBe(true);
+  });
+
+  it('rejects a record with neither venueId nor placeId', () => {
+    const record = evidenceRecord({ placeId: undefined, venueId: undefined });
+    const result = validateVenueEvidenceRecord(record);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.join('\n')).toMatch(/venueId or placeId/);
+  });
+
+  it('rejects an unsupported schema version', () => {
+    const result = validateVenueEvidenceRecord({ ...evidenceRecord(), schemaVersion: '2.0' });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an extra field on the record', () => {
+    const result = validateVenueEvidenceRecord({ ...evidenceRecord(), unknownField: true });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an extra field on a claim', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({ claims: [{ ...claim(), extraField: 'x' } as EvidenceClaim] }));
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a claim with an unsupported property enum', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({ claims: [claim({ property: 'accessible' as EvidenceClaim['property'] })] }));
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an invalid sourceUrl (not a URI)', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({ claims: [claim({ sourceUrl: 'not-a-uri' })] }));
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects state=unknown with a non-null value', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({ state: 'unknown', value: true })],
+    }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.join('\n')).toMatch(/non-null value/);
+  });
+
+  it('accepts state=unknown with null value', () => {
+    expect(validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({ state: 'unknown', value: null })],
+    })).ok).toBe(true);
+  });
+
+  it('rejects an empty supportingQuote for non-google_places sources', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({ supportingQuote: '', sourceType: 'official_website' })],
+    }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.join('\n')).toMatch(/supportingQuote/);
+  });
+
+  it('allows an empty supportingQuote for google_places listing_flag', () => {
+    expect(validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({ supportingQuote: '', sourceType: 'google_places', verificationState: 'listing_flag' })],
+    })).ok).toBe(true);
+  });
+
+  it('rejects a google_places listing_flag that sets clear_width_cm as known', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({
+        property: 'clear_width_cm',
+        value: 90,
+        unit: 'cm',
+        supportingQuote: '',
+        sourceType: 'google_places',
+        verificationState: 'listing_flag',
+        state: 'known',
+      })],
+    }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.join('\n')).toMatch(/Google Places listing flags/);
+  });
+
+  it('rejects a google_places listing_flag that sets lift_state as known', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({
+        property: 'lift_state',
+        value: 'operational',
+        supportingQuote: '',
+        sourceType: 'google_places',
+        verificationState: 'listing_flag',
+        state: 'known',
+      })],
+    }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.join('\n')).toMatch(/Google Places listing flags/);
+  });
+
+  it('allows a google_places listing_flag for step_free_entrance', () => {
+    // step_free_entrance listing flags are allowed (they are still mapped to unknown by evaluateEvidence)
+    expect(validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({
+        property: 'step_free_entrance',
+        value: true,
+        supportingQuote: '',
+        sourceType: 'google_places',
+        verificationState: 'listing_flag',
+        state: 'known',
+      })],
+    })).ok).toBe(true);
+  });
+
+  it('rejects a reversed appliesFrom/appliesUntil interval', () => {
+    const result = validateVenueEvidenceRecord(evidenceRecord({
+      claims: [claim({
+        appliesFrom: '2026-12-10T00:00:00.000Z',
+        appliesUntil: '2026-12-09T00:00:00.000Z',
+      })],
+    }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.join('\n')).toMatch(/reversed/);
+  });
+
+  it('preserves multiple conflicting claims without error', () => {
+    const record = evidenceRecord({
+      claims: [
+        claim({ value: true, supportingQuote: 'Step-free main entrance.' }),
+        claim({ value: false, supportingQuote: 'There is a step at the main entrance.' }),
+      ],
+    });
+    // Both conflicting claims should be preserved — validation should pass
+    expect(validateVenueEvidenceRecord(record).ok).toBe(true);
+  });
+
+  it('accepts a record with optional fields absent', () => {
+    const record: VenueEvidenceRecord = {
+      schemaVersion: '1.0',
+      venueId: 'museum-minimal',
+      displayName: 'Minimal Museum',
+      formattedAddress: '1 Main St, City',
+      claims: [],
+      retrievedAt: '2026-12-08T10:00:00.000Z',
+    };
+    expect(validateVenueEvidenceRecord(record).ok).toBe(true);
+  });
+
+  it('accepts a record with attribution', () => {
+    const record = evidenceRecord({
+      attribution: {
+        provider: 'Google Places API',
+        htmlAttributions: ['<a href="https://maps.google.com">Google Maps</a>'],
+      },
+    });
+    expect(validateVenueEvidenceRecord(record).ok).toBe(true);
   });
 });

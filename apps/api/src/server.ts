@@ -10,7 +10,9 @@ import { redactForLog } from './logging.js';
 import { adminRoutes } from './routes/admin.js';
 import { healthRoutes } from './routes/health.js';
 import { inferenceRoutes } from './routes/inference.js';
+import { placesRoutes } from './routes/places.js';
 import { publicRoutes } from './routes/public.js';
+import { researchRoutes } from './routes/research.js';
 import './types.js';
 
 function isApiError(error: unknown): error is ApiError {
@@ -93,6 +95,8 @@ export async function buildServer(options: BuildServerOptions) {
       path.startsWith('/api/v1/health/') ||
       path.startsWith('/api/v1/publishers/') ||
       path.startsWith('/api/v1/venues/');
+    const isCoordinatorResearchPath =
+      path.startsWith('/api/v1/research/') || path.startsWith('/api/v1/places/');
     const reqMethod = request.method.toUpperCase();
     const acrm =
       typeof request.headers['access-control-request-method'] === 'string'
@@ -127,6 +131,11 @@ export async function buildServer(options: BuildServerOptions) {
     if (reqMethod === 'OPTIONS') {
       return reply.code(origin && allowedOrigins.has(origin) ? 204 : 403).send();
     }
+
+    // Research/places are coordinator-origin allowlisted POSTs (not wildcard public reads).
+    if (isCoordinatorResearchPath && origin && !allowedOrigins.has(origin)) {
+      return reply.code(403).send(errorEnvelope('FORBIDDEN', 'Origin not allowed.', request.id));
+    }
   });
 
   const handleError = (
@@ -152,6 +161,8 @@ export async function buildServer(options: BuildServerOptions) {
       await api.register(publicRoutes);
       await api.register(adminRoutes);
       await api.register(inferenceRoutes(options.config));
+      await api.register(placesRoutes(options.config, db, now));
+      await api.register(researchRoutes(options.config));
     },
     { prefix: '/api/v1' },
   );

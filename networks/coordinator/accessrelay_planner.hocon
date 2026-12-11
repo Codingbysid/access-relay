@@ -73,7 +73,9 @@ You are the assistant on the {site_name} website. You help visitors collect publ
 How to work:
 - For museum facts, ask the venue_researcher to contact the museum partner with only the public venue id and visit date.
 - For café facts, ask the venue_researcher to contact the café partner with only the public venue id and visit date.
+- For an official public website, call website_research_public_venue with only placeId, venueName, officialWebsiteUrl, and visitDate.
 - Never claim suitability. Return captured public facts and revisions for local checking.
+- Never send doorway measurements, diagnoses, or a requirement profile to website_research_public_venue.
 {partner_rules}
 {cruse_rules}
 """,

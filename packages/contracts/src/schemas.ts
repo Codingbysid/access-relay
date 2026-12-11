@@ -139,6 +139,103 @@ export const requirementProfileSchema = {
   },
 } as const;
 
+export const EVIDENCE_PROPERTIES = [
+  'step_free_entrance',
+  'clear_width_cm',
+  'accessible_toilet',
+  'toilet_grab_rails',
+  'lift_state',
+  'accessible_parking',
+  'ramp_access',
+] as const;
+
+export const EVIDENCE_SOURCE_TYPES = [
+  'google_places',
+  'official_website',
+  'agentic_venue',
+  'staff_published',
+] as const;
+
+export const EVIDENCE_VERIFICATION_STATES = [
+  'unverified',
+  'grounded_quote',
+  'listing_flag',
+  'staff_confirmed',
+] as const;
+
+const isoDateTimeOrNullSchema = {
+  anyOf: [{ type: 'string', format: 'date-time', maxLength: 40 }, { type: 'null' }],
+} as const;
+
+export const evidenceClaimSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'venueId',
+    'branchName',
+    'property',
+    'value',
+    'state',
+    'sourceUrl',
+    'sourceType',
+    'supportingQuote',
+    'retrievedAt',
+    'observedOrPublishedAt',
+    'verificationState',
+  ],
+  properties: {
+    venueId: { type: 'string', minLength: 1, maxLength: 500 },
+    branchName: { type: 'string', minLength: 1, maxLength: 500 },
+    property: { type: 'string', enum: EVIDENCE_PROPERTIES },
+    value: {
+      anyOf: [
+        { type: 'string', maxLength: 2000 },
+        { type: 'number' },
+        { type: 'boolean' },
+        { type: 'null' },
+      ],
+    },
+    unit: { anyOf: [{ type: 'string', maxLength: 50 }, { type: 'null' }] },
+    state: { type: 'string', enum: ['known', 'unknown'] },
+    sourceUrl: { type: 'string', format: 'uri', maxLength: 2000 },
+    sourceType: { type: 'string', enum: EVIDENCE_SOURCE_TYPES },
+    supportingQuote: { type: 'string', maxLength: 10000 },
+    retrievedAt: { type: 'string', format: 'date-time', maxLength: 40 },
+    observedOrPublishedAt: isoDateTimeOrNullSchema,
+    appliesFrom: isoDateTimeOrNullSchema,
+    appliesUntil: isoDateTimeOrNullSchema,
+    verificationState: { type: 'string', enum: EVIDENCE_VERIFICATION_STATES },
+  },
+} as const;
+
+export const venueEvidenceRecordSchema = {
+  $id: 'https://accessrelay.example/schemas/venue-evidence-record.json',
+  type: 'object',
+  additionalProperties: false,
+  required: ['schemaVersion', 'displayName', 'formattedAddress', 'claims', 'retrievedAt'],
+  properties: {
+    schemaVersion: { type: 'string', const: '1.0' },
+    venueId: { type: 'string', minLength: 1, maxLength: 500 },
+    placeId: { type: 'string', minLength: 1, maxLength: 500 },
+    displayName: { type: 'string', minLength: 1, maxLength: 500 },
+    formattedAddress: { type: 'string', minLength: 1, maxLength: 1000 },
+    websiteUri: { type: 'string', format: 'uri', maxLength: 2000 },
+    googleMapsUri: { type: 'string', format: 'uri', maxLength: 2000 },
+    timeZone: { type: 'string', minLength: 1, maxLength: 100 },
+    claims: { type: 'array', maxItems: 500, items: evidenceClaimSchema },
+    attribution: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['provider'],
+      properties: {
+        provider: { type: 'string', minLength: 1, maxLength: 500 },
+        htmlAttributions: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 2000 } },
+      },
+    },
+    retrievedAt: { type: 'string', format: 'date-time', maxLength: 40 },
+  },
+} as const;
+
 export const accessSnapshotSchema = {
   $id: 'https://accessrelay.example/schemas/access-snapshot.json',
   type: 'object',

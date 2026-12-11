@@ -38,6 +38,14 @@ export type AppConfig = {
   inferenceMaxTokensPerRun: number;
   demoSessionRateLimitMax: number;
   demoSessionRateLimitWindowMs: number;
+  /** Optional. When present, enables POST /api/v1/places/search and GET /api/v1/places/:placeId. */
+  googlePlacesApiKey: string | null;
+  /** Kill switch. When false, Places routes return 503 PLACES_DISABLED and never call Google. */
+  placesEnabled: boolean;
+  placesDailyLimit: number;
+  placesMonthlyLimit: number;
+  placesIpLimit: number;
+  placesIpWindowMs: number;
 };
 
 function required(name: string, env: NodeJS.ProcessEnv = process.env): string {
@@ -152,6 +160,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     inferenceMaxTokensPerRun: optionalInt('INFERENCE_MAX_TOKENS_PER_RUN', 12_000, env),
     demoSessionRateLimitMax: optionalInt('DEMO_SESSION_RATE_LIMIT_MAX', 10, env),
     demoSessionRateLimitWindowMs: optionalInt('DEMO_SESSION_RATE_LIMIT_WINDOW_MS', 60_000, env),
+    googlePlacesApiKey: env.GOOGLE_PLACES_API_KEY?.trim() || null,
+    placesEnabled: parseBool('PLACES_ENABLED', true, env),
+    placesDailyLimit: optionalInt('PLACES_DAILY_LIMIT', 60, env),
+    placesMonthlyLimit: optionalInt('PLACES_MONTHLY_LIMIT', 800, env),
+    placesIpLimit: optionalInt('PLACES_IP_LIMIT', 15, env),
+    placesIpWindowMs: optionalInt('PLACES_IP_WINDOW_MS', 10 * 60 * 1000, env),
   };
 
   if (nodeEnv === 'production') {

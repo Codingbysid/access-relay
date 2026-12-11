@@ -1,0 +1,219 @@
+/**
+ * PlannerApp — the user-first empty-start multi-step planner.
+ * Rendered for all visitors who do NOT have ?demo=1 in the URL.
+ *
+ * State is kept here and passed down to each step component.
+ * Personal requirements (needs/stopVisits) stay in browser memory only.
+ * Only public venue identifiers are sent to the research API.
+ */
+import { useMemo, useState } from 'react';
+import type { AccessNeedLevel, PlannerNeed, PlannerStop, SavedOuting, StopEmailDraft, StopVisit } from '../../types.js';
+import { todayLocalDate, COMMON_TIME_ZONES } from '../../lib/profile.js';
+import { Step1Welcome } from './Step1Welcome.js';
+import { Step2StopBuilder } from './Step2StopBuilder.js';
+import { Step3DatesNeeds } from './Step3DatesNeeds.js';
+import { Step4ConsentResearch, type StopResult } from './Step4ConsentResearch.js';
+import { Step5EmailDraft } from './Step5EmailDraft.js';
+import { Step6SaveExport } from './Step6SaveExport.js';
+
+type PlannerStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+const DEFAULT_NEEDS: PlannerNeed[] = [
+  { id: 'need-step', kind: 'step_free', level: 'unknown' },
+  { id: 'need-width', kind: 'min_clear_width_cm', level: 'unknown', value: 85 },
+  { id: 'need-toilet', kind: 'toilet', level: 'unknown', feature: 'present' },
+  { id: 'need-grab', kind: 'toilet', level: 'unknown', feature: 'grab_rails' },
+  { id: 'need-lift', kind: 'lift', level: 'unknown' },
+  { id: 'need-parking', kind: 'parking', level: 'unknown' },
+  { id: 'need-ramp', kind: 'ramp', level: 'unknown' },
+  { id: 'need-other', kind: 'unassessed', level: 'unknown', text: '' },
+];
+
+function makeDefaultVisit(stopId: string): StopVisit {
+  return {
+    stopId,
+    date: todayLocalDate(),
+    startTime: '10:00',
+    endTime: '12:00',
+    timeZone: (() => {
+      try {
+        const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        return local && COMMON_TIME_ZONES.includes(local) ? local : 'UTC';
+      } catch {
+        return 'UTC';
+      }
+    })(),
+  };
+}
+
+const STEP_LABELS: Record<PlannerStep, string> = {
+  1: 'Destination',
+  2: 'Stops',
+  3: 'Dates & needs',
+  4: 'Research',
+  5: 'Emails',
+  6: 'Save',
+};
+
+export function PlannerApp() {
+  const [step, setStep] = useState<PlannerStep>(1);
+  const [area, setArea] = useState('');
+  const [stops, setStops] = useState<PlannerStop[]>([]);
+  const [stopVisits, setStopVisits] = useState<StopVisit[]>([]);
+  const [needs, setNeeds] = useState<PlannerNeed[]>(DEFAULT_NEEDS);
+  const [researchResults, setResearchResults] = useState<Record<string, StopResult>>({});
+  const [emailDrafts, setEmailDrafts] = useState<StopEmailDraft[]>([]);
+
+  // Keep stopVisits in sync with stops list (add default entries for new stops).
+  function handleStopsChange(next: PlannerStop[]) {
+    setStops(next);
+    setStopVisits((prev) => {
+      const updated: StopVisit[] = next.map((stop) => {
+        const existing = prev.find((v) => v.stopId === stop.id);
+        return existing ?? makeDefaultVisit(stop.id);
+      });
+      return updated;
+    });
+    // Clear research results for removed stops
+    setResearchResults((prev) => {
+      const nextIds = new Set(next.map((s) => s.id));
+      const updated: Record<string, StopResult> = {};
+      for (const [id, result] of Object.entries(prev)) {
+        if (nextIds.has(id)) updated[id] = result;
+      }
+      return updated;
+    });
+  }
+
+  function handleStartOver() {
+    setStep(1);
+    setArea('');
+    setStops([]);
+    setStopVisits([]);
+    setNeeds(DEFAULT_NEEDS);
+    setResearchResults({});
+    setEmailDrafts([]);
+  }
+
+  const completedSteps = useMemo<Set<PlannerStep>>(() => {
+    const done = new Set<PlannerStep>();
+    if (area.trim()) done.add(1);
+    if (stops.length > 0) done.add(2);
+    if (stopVisits.length === stops.length && stops.length > 0) done.add(3);
+    return done;
+  }, [area, stops, stopVisits]);
+
+  return (
+    <div>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
+
+      <header className="top-bar">
+        <div className="top-bar__inner">
+          <div className="top-bar__brand">
+            <span className="brand-mark" aria-hidden="true">
+              AR
+            </span>
+            <div>
+              <span className="brand-title">AccessRelay</span>
+              <span className="brand-tagline">
+                Plan with access facts published by the venues themselves.
+              </span>
+            </div>
+          </div>
+
+          <div className="privacy-pill">
+            <span aria-hidden="true">🔒</span>
+            <span>
+              <strong>Private by design</strong> · Requirements stay in your browser
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Step nav */}
+      <nav className="planner-step-nav" aria-label="Planner steps">
+        <ol className="planner-step-list">
+          {([1, 2, 3, 4, 5, 6] as PlannerStep[]).map((s) => (
+            <li key={s} className={`planner-step-item${step === s ? ' planner-step-item--active' : ''}${completedSteps.has(s) ? ' planner-step-item--done' : ''}`}>
+              <button
+                type="button"
+                className="planner-step-btn"
+                aria-current={step === s ? 'step' : undefined}
+                disabled={s > step && !completedSteps.has(s)}
+                onClick={() => {
+                  if (s <= step || completedSteps.has(s)) setStep(s);
+                }}
+              >
+                <span className="planner-step-num" aria-hidden="true">
+                  {completedSteps.has(s) && s !== step ? '✓' : s}
+                </span>
+                <span className="planner-step-label">{STEP_LABELS[s]}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <main id="main-content" tabIndex={-1} className="workspace">
+        {step === 1 ? (
+          <Step1Welcome
+            area={area}
+            onAreaChange={setArea}
+            onNext={() => setStep(2)}
+          />
+        ) : step === 2 ? (
+          <Step2StopBuilder
+            area={area}
+            stops={stops}
+            onStopsChange={handleStopsChange}
+            onNext={() => setStep(3)}
+            onBack={() => setStep(1)}
+          />
+        ) : step === 3 ? (
+          <Step3DatesNeeds
+            stops={stops}
+            stopVisits={stopVisits}
+            needs={needs}
+            onStopVisitsChange={setStopVisits}
+            onNeedsChange={setNeeds}
+            onNext={() => setStep(4)}
+            onBack={() => setStep(2)}
+          />
+        ) : step === 4 ? (
+          <Step4ConsentResearch
+            stops={stops}
+            stopVisits={stopVisits}
+            needs={needs}
+            researchResults={researchResults}
+            onResultsChange={setResearchResults}
+            onNext={() => setStep(5)}
+            onBack={() => setStep(3)}
+          />
+        ) : step === 5 ? (
+          <Step5EmailDraft
+            stops={stops}
+            needs={needs}
+            researchResults={researchResults}
+            emailDrafts={emailDrafts}
+            onEmailDraftsChange={setEmailDrafts}
+            onNext={() => setStep(6)}
+            onBack={() => setStep(4)}
+          />
+        ) : (
+          <Step6SaveExport
+            area={area}
+            stops={stops}
+            stopVisits={stopVisits}
+            needs={needs}
+            researchResults={researchResults}
+            emailDrafts={emailDrafts}
+            onBack={() => setStep(5)}
+            onStartOver={handleStartOver}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

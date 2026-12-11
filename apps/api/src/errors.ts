@@ -12,7 +12,15 @@ export type ErrorCode =
   | 'NOT_IMPLEMENTED'
   | 'INTERNAL_ERROR'
   | 'DEPENDENCY_UNAVAILABLE'
-  | 'RATE_LIMITED';
+  | 'RATE_LIMITED'
+  /**
+   * A required third-party provider (e.g. GOOGLE_PLACES_API_KEY) is not
+   * configured in this deployment. HTTP 503 — the server is functionally up
+   * but the specific capability is unavailable until the operator adds the key.
+   */
+  | 'PROVIDER_NOT_CONFIGURED'
+  | 'PLACES_DISABLED'
+  | 'PLACES_QUOTA_EXCEEDED';
 
 export class ApiError extends Error {
   readonly code: ErrorCode;

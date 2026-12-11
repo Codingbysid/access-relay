@@ -11,6 +11,8 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   FACILITY_UNAVAILABLE: 'Facility is currently unavailable',
   MISSING_FACT: 'Missing published fact',
   STALE_FACT: 'Published fact has expired and needs reconfirmation',
+  PARTIAL_TEMPORAL_COVERAGE:
+    'Published evidence covers only part of your visit window',
   CONFLICTING_FACTS: 'Conflicting facts published for this feature',
   UNSUPPORTED_REQUIREMENT: 'Not automatically assessed',
   PATH_INCOMPLETE: 'Published route inventory is incomplete',

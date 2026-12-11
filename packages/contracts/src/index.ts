@@ -1,5 +1,101 @@
 export type CheckStatus = 'meets' | 'conflicts' | 'unknown';
 
+// ── Evidence types ────────────────────────────────────────────────────────────
+
+export const EVIDENCE_PROPERTIES = [
+  'step_free_entrance',
+  'clear_width_cm',
+  'accessible_toilet',
+  'toilet_grab_rails',
+  'lift_state',
+  'accessible_parking',
+  'ramp_access',
+] as const;
+
+export type EvidenceProperty = (typeof EVIDENCE_PROPERTIES)[number];
+
+export const EVIDENCE_SOURCE_TYPES = [
+  'google_places',
+  'official_website',
+  'agentic_venue',
+  'staff_published',
+] as const;
+
+export type EvidenceSourceType = (typeof EVIDENCE_SOURCE_TYPES)[number];
+
+export const EVIDENCE_VERIFICATION_STATES = [
+  'unverified',
+  'grounded_quote',
+  'listing_flag',
+  'staff_confirmed',
+] as const;
+
+export type VerificationState = (typeof EVIDENCE_VERIFICATION_STATES)[number];
+
+/**
+ * A single evidence claim about an accessibility property at a venue.
+ * Multiple conflicting claims MUST be preserved — never silently dropped.
+ *
+ * Rules:
+ * - Google Places listing flags (sourceType=google_places, verificationState=listing_flag)
+ *   MUST NOT be used to establish clear_width_cm values, ramp slope, internal
+ *   step-free continuity, or live lift status. Those properties remain unknown.
+ * - supportingQuote may only be empty for google_places listing flags.
+ * - observedOrPublishedAt MUST NOT be copied from retrievedAt; leave null when unknown.
+ */
+export interface EvidenceClaim {
+  /** Internal venue ID or Google Place ID of the venue this claim belongs to. */
+  venueId: string;
+  /** Branch / location name within the venue (or the venue name itself). */
+  branchName: string;
+  property: EvidenceProperty;
+  value: string | number | boolean | null;
+  unit?: string | null;
+  state: 'known' | 'unknown';
+  sourceUrl: string;
+  sourceType: EvidenceSourceType;
+  /**
+   * Verbatim quote from the source page.
+   * May be empty string ONLY for google_places listing flags (verificationState='listing_flag').
+   */
+  supportingQuote: string;
+  /** ISO-8601 instant at which the source was retrieved. */
+  retrievedAt: string;
+  /**
+   * ISO-8601 instant when the information was published or observed at the venue.
+   * MUST NOT be a copy of retrievedAt — set to null when this is not known.
+   */
+  observedOrPublishedAt: string | null;
+  appliesFrom?: string | null;
+  appliesUntil?: string | null;
+  verificationState: VerificationState;
+}
+
+/** A structured collection of evidence claims about one venue. */
+export interface VenueEvidenceRecord {
+  schemaVersion: '1.0';
+  /** Internal AccessRelay venue ID, if available. */
+  venueId?: string;
+  /** Google Places place_id, if available. */
+  placeId?: string;
+  displayName: string;
+  formattedAddress: string;
+  websiteUri?: string;
+  googleMapsUri?: string;
+  timeZone?: string;
+  /**
+   * All claims collected from all sources.
+   * Conflicting claims are preserved — do not deduplicate by value.
+   */
+  claims: EvidenceClaim[];
+  attribution?: {
+    provider: string;
+    htmlAttributions?: string[];
+  };
+  /** ISO-8601 instant at which this record was assembled. */
+  retrievedAt: string;
+}
+
 export const CHECK_STATUSES = ['meets', 'conflicts', 'unknown'] as const;
 
 export const REASON_CODES = [
@@ -9,6 +105,7 @@ export const REASON_CODES = [
   'FACILITY_UNAVAILABLE',
   'MISSING_FACT',
   'STALE_FACT',
+  'PARTIAL_TEMPORAL_COVERAGE',
   'CONFLICTING_FACTS',
   'UNSUPPORTED_REQUIREMENT',
   'PATH_INCOMPLETE',
@@ -137,6 +234,7 @@ export {
   MAX_PUBLIC_SNAPSHOT_BYTES,
   validateAccessSnapshot,
   validateRequirementProfile,
+  validateVenueEvidenceRecord,
   type ValidationResult,
 } from './validate.js';
 
@@ -144,5 +242,7 @@ export {
   accessSnapshotSchema,
   requirementProfileSchema,
   accessFactSchema,
+  evidenceClaimSchema,
+  venueEvidenceRecordSchema,
 } from './schemas.js';
 

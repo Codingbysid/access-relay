@@ -219,7 +219,7 @@ test.describe('AccessRelay Coordinator E2E', () => {
   test('renders landmarks, skip link, café selector, and inline visit-window validation', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?demo=1');
 
     const skipLink = page.locator('a.skip-link[href="#main-content"]');
     await expect(skipLink).toBeAttached();
@@ -245,7 +245,7 @@ test.describe('AccessRelay Coordinator E2E', () => {
   test('consent modal focuses safe Deny default, closes on Escape, and makes zero peer contact', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?demo=1');
     const { museumOrigin, cafeOrigin } = await readConfiguredOrigins(page);
 
     const peerRequests: string[] = [];
@@ -291,7 +291,7 @@ test.describe('AccessRelay Coordinator E2E', () => {
   test('loads cross-origin bridge snapshot, shows human-readable evidence, and re-evaluates locally', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?demo=1');
     const { museumOrigin, cafeOrigin } = await readConfiguredOrigins(page);
 
     const snapshot = buildValidMuseumSnapshot(new Date());
@@ -419,12 +419,12 @@ test.describe('AccessRelay Coordinator E2E', () => {
     expect(traceText).toContain('typed_evidence_captured');
     expect(traceText).not.toContain('Authorization');
 
-    // Protocol Inspector → evaluate_public_case simulator returns a stateless Assessment.
+    // Protocol Inspector → local simulator + live bridge iframe evaluate_public_case.
     await page.getByRole('button', { name: /Protocol Inspector/i }).click();
     const inspector = page.getByRole('dialog', { name: /Protocol Inspector/i });
     await expect(inspector).toBeVisible();
     await inspector.getByRole('tab', { name: /Simulate evaluate_public_case/i }).click();
-    await inspector.getByRole('button', { name: /Run evaluate_public_case/i }).click();
+    await inspector.getByRole('button', { name: /Run local simulator/i }).click();
     const result = inspector.locator('[data-testid="evaluate-public-case-result"]');
     await expect(result).toBeVisible();
     const assessmentJson = (await result.textContent()) ?? '';
@@ -432,5 +432,15 @@ test.describe('AccessRelay Coordinator E2E', () => {
     expect(assessmentJson).toMatch(/"status"\s*:\s*"(meets|conflicts|unknown)"/);
     expect(assessmentJson).not.toContain('Quiet table near exit');
     expect(assessmentJson).not.toContain('PrivatePlannerState');
+
+    // Live bridge iframe proof (must not rely on parent-page __accessrelayEvaluatePublicCase).
+    await inspector.getByRole('button', { name: /Run via live bridge iframe/i }).click();
+    const bridgeResult = inspector.locator('[data-testid="evaluate-public-case-bridge-result"]');
+    await expect(bridgeResult).toBeVisible({ timeout: 20_000 });
+    const bridgeJson = (await bridgeResult.textContent()) ?? '';
+    expect(bridgeJson).toContain('live-bridge-iframe');
+    expect(bridgeJson).toContain('"assessments"');
+    expect(bridgeJson).toMatch(/"status"\s*:\s*"(meets|conflicts|unknown)"/);
+    await expect(inspector.locator('[data-testid="evaluate-bridge-error"]')).toHaveCount(0);
   });
 });

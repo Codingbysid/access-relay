@@ -536,6 +536,7 @@ describe('Funded inference gateway (real PostgreSQL)', () => {
 
 async function resetSchema(db: Db) {
   await db.query(`
+    DROP TABLE IF EXISTS places_budgets CASCADE;
     DROP TABLE IF EXISTS inference_session_runs CASCADE;
     DROP TABLE IF EXISTS inference_budgets CASCADE;
     DROP TABLE IF EXISTS audit_events CASCADE;

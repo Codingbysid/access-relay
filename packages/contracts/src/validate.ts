@@ -1,7 +1,7 @@
 import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
-import type { AccessFact, AccessSnapshot, FactProperty, RequirementProfile } from './index.js';
-import { accessSnapshotSchema, requirementProfileSchema } from './schemas.js';
+import type { AccessFact, AccessSnapshot, EvidenceClaim, FactProperty, RequirementProfile, VenueEvidenceRecord } from './index.js';
+import { accessSnapshotSchema, requirementProfileSchema, venueEvidenceRecordSchema } from './schemas.js';
 
 export const MAX_PUBLIC_SNAPSHOT_BYTES = 256 * 1024;
 
@@ -26,6 +26,7 @@ addFormats(ajv);
 
 const validateProfileSchema = ajv.compile(requirementProfileSchema);
 const validateSnapshotSchema = ajv.compile(accessSnapshotSchema);
+const validateEvidenceRecordSchema = ajv.compile(venueEvidenceRecordSchema);
 
 const TIME_OF_DAY = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -40,6 +41,15 @@ export function validateRequirementProfile(input: unknown): ValidationResult<Req
   const issues = semanticProfileIssues(profile);
   if (issues.length > 0) return { ok: false, issues };
   return { ok: true, value: profile };
+}
+
+export function validateVenueEvidenceRecord(input: unknown): ValidationResult<VenueEvidenceRecord> {
+  const schemaIssues = schemaErrors(validateEvidenceRecordSchema, input, 'VenueEvidenceRecord');
+  if (schemaIssues.length > 0) return { ok: false, issues: schemaIssues };
+  const record = input as VenueEvidenceRecord;
+  const issues = semanticEvidenceRecordIssues(record);
+  if (issues.length > 0) return { ok: false, issues };
+  return { ok: true, value: record };
 }
 
 export function validateAccessSnapshot(input: unknown): ValidationResult<AccessSnapshot> {
@@ -298,6 +308,86 @@ function isTimeZone(timeZone: string): boolean {
 
 function isPositiveFinite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function semanticEvidenceRecordIssues(record: VenueEvidenceRecord): string[] {
+  const issues: string[] = [];
+
+  if (!record.venueId && !record.placeId) {
+    issues.push('VenueEvidenceRecord must have at least one of venueId or placeId.');
+  }
+
+  if (record.timeZone !== undefined && !isTimeZone(record.timeZone)) {
+    issues.push(`Unknown IANA time zone: ${record.timeZone}`);
+  }
+
+  if (Number.isNaN(Date.parse(record.retrievedAt))) {
+    issues.push('VenueEvidenceRecord.retrievedAt is not a valid ISO-8601 timestamp.');
+  }
+
+  for (let index = 0; index < record.claims.length; index += 1) {
+    const claim = record.claims[index];
+    if (!claim) continue;
+    issues.push(...semanticEvidenceClaimIssues(claim, index));
+  }
+
+  return issues;
+}
+
+function semanticEvidenceClaimIssues(claim: EvidenceClaim, index: number): string[] {
+  const issues: string[] = [];
+  const prefix = `claims[${index}]`;
+
+  // Timestamps
+  if (Number.isNaN(Date.parse(claim.retrievedAt))) {
+    issues.push(`${prefix}.retrievedAt is not a valid ISO-8601 timestamp.`);
+  }
+  if (claim.observedOrPublishedAt !== null && Number.isNaN(Date.parse(claim.observedOrPublishedAt))) {
+    issues.push(`${prefix}.observedOrPublishedAt is not a valid ISO-8601 timestamp.`);
+  }
+  if (claim.appliesFrom != null && Number.isNaN(Date.parse(claim.appliesFrom))) {
+    issues.push(`${prefix}.appliesFrom is not a valid ISO-8601 timestamp.`);
+  }
+  if (claim.appliesUntil != null && Number.isNaN(Date.parse(claim.appliesUntil))) {
+    issues.push(`${prefix}.appliesUntil is not a valid ISO-8601 timestamp.`);
+  }
+  if (claim.appliesFrom != null && claim.appliesUntil != null) {
+    const from = Date.parse(claim.appliesFrom);
+    const until = Date.parse(claim.appliesUntil);
+    if (!Number.isNaN(from) && !Number.isNaN(until) && from >= until) {
+      issues.push(`${prefix} has a reversed appliesFrom/appliesUntil interval.`);
+    }
+  }
+
+  // State consistency
+  if (claim.state === 'unknown' && claim.value !== null) {
+    issues.push(`${prefix} has state 'unknown' but a non-null value.`);
+  }
+
+  // supportingQuote may only be empty for google_places listing flags
+  if (
+    claim.supportingQuote === '' &&
+    !(claim.sourceType === 'google_places' && claim.verificationState === 'listing_flag')
+  ) {
+    issues.push(
+      `${prefix}.supportingQuote may only be empty for google_places sources with verificationState 'listing_flag'.`,
+    );
+  }
+
+  // Google Places listing flags must not establish width, ramp slope, or live lift
+  if (
+    claim.sourceType === 'google_places' &&
+    claim.verificationState === 'listing_flag' &&
+    (claim.property === 'clear_width_cm' || claim.property === 'ramp_access' || claim.property === 'lift_state') &&
+    claim.state === 'known'
+  ) {
+    issues.push(
+      `${prefix}: Google Places listing flags must not establish '${claim.property}' as known. ` +
+        `These properties require grounded evidence (verificationState='grounded_quote' or 'staff_confirmed').`,
+    );
+  }
+
+  return issues;
 }
 
 function utf8Bytes(value: string): number {

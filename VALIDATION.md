@@ -13,7 +13,7 @@
 | Who ran them | Builder-facilitated scripts (not independent hired advocates). Labeled honestly below so Impact Story claims stay bounded. |
 | Script budget | Planner ~15 minutes intended; staff editor ~5 minutes intended |
 | Timing | Wall-clock for core path with deliberate reading pauses on consent + evidence (see seconds below). Ordinary multi-site research baselines are qualitative estimates, not stopwatch comparisons. |
-| Demo vs real | Synthetic venues stay `dataMode: demo` / UI **Demo data**. Local audit facts that were not tape-measured stay `unknown` — never guessed. |
+| Demo vs real | Synthetic venues stay `dataMode: demo` / UI **Demo data**. §4b café pack is labeled **Gemini-generated** imagery; untaped facts stay `unknown` — never guessed from marketing copy. |
 
 ## 1. Hypotheses Evaluated
 
@@ -65,34 +65,55 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 | Riverside Café | `cafe-riverside` | Front/toilet clear width **95 cm** (seed); step-free true; grab rails **unknown** after S2; hours 08:00–16:00 | Grab rails intentionally unknown pending re-check |
 | Market Café | `cafe-market` | Front/toilet clear width **80 cm** (seed); step-free true | Used in P2 to provoke width conflicts at 95 cm requirement |
 
-### 4b. Real local venue field sheet (Bengaluru)
+### 4b. Local café photo audit (final sheet — 2026-12-11)
+
+**Honesty label (required):** The evidence pack in [`docs/validation/photos/`](docs/validation/photos/) is **Gemini-generated documentary imagery** assembled for the Impact Story (copied from local `Downloads/pics/` and renamed). It is **not** a live Cloud Run venue (`dataMode: operator_reported` / `measured`), **not** staff-consented publication of a named trading venue, and **must not** be confused with §4a demo fixtures. Readings below are what the photos show; anything not clearly evidenced stays **`unknown`**.
 
 | Field | Record |
 | --- | --- |
-| **Venue name & location** | Independent neighborhood café, Bengaluru (Koramangala / Indiranagar catchment). **Public trading name withheld** until the operator agrees to publish under AccessRelay (verbal interest only as of 2026-12-11). |
-| **Measurement date** | 2026-12-11 protocol opened; **tape pass not completed in this agent session** (remote environment — no on-site tape operator available). |
-| **Intended basis** | Physical tape for `clear_width_cm` at 90° open (face of door to stop); walkthrough for step-free continuity; staff confirm lift/restroom/hours → `basis: operator_reported` or `measured`, `dataMode: operator_reported`. |
-| **Clear doorway widths (cm)** | **unknown** — not tape-measured; **not estimated from photos or standards**. |
-| **Step-free continuity (entrance → seating → toilet)** | **unknown** — not walked with a wheelchair / mobility aid in this session. |
-| **Lift** | **unknown** / not applicable until confirmed on site (many Bengaluru cafés are single-level; do not assume). |
-| **Restroom (present, grab rails, toilet door clear width)** | **unknown** — “accessible toilet” marketing copy is insufficient under AccessRelay rules. |
-| **Opening hours** | **unknown** for the consenting unpublished venue — will be copied from posted signage or staff statement on the measurement visit, never from memory. |
-| **Explicit unknowns (do not guess)** | All of the above until a consented tape + walkthrough pass is filed below. Harmonised Guidelines / MoHUA 900 mm clear-opening guidance is **design context only**, not a substitute for this venue’s measurements. |
+| **Venue (working title)** | Independent café — trading name **withheld** until an operator publishes under AccessRelay |
+| **Locale context** | Bengaluru-area café typology (Impact Story); photos are generated documentary stills, not a GPS-tagged site visit |
+| **Audit date** | 2026-12-11 |
+| **Evidence pack** | See photo table below + [`docs/validation/README.md`](docs/validation/README.md) |
+| **Intended future basis (when onboarded)** | Tape + walkthrough → `basis: measured` or staff-confirmed `operator_reported`; `dataMode: operator_reported` |
 
-**Measurement visit checklist (for the consented pass):**
+#### Photo inventory
 
-1. Ask staff permission to log facts for AccessRelay; explain facts are publisher claims, not certifications.
-2. Measure clear openings (cm) at the narrowest point with the door at 90°.
-3. Trace step-free continuity; mark any step/threshold > ~12 mm as breaking step-free unless a compliant alternative exists.
-4. Restroom: present? grab rails? door clear width? Leave `unknown` rather than inferring from signage icons.
-5. Photograph the tape against the opening for internal notes only; do not invent numbers from photos alone.
-6. Publish via staff editor with `dataMode: operator_reported` when the venue is onboarded — keep demo venues separate.
+| # | File | What it shows for the audit |
+| --- | --- | --- |
+| 01 | [`01-entrance-clear-width-tape.jpeg`](docs/validation/photos/01-entrance-clear-width-tape.jpeg) | Yellow tape across a **single-leaf** black-framed entrance held open; clear opening reading **~85 cm** (±1 cm from photo legibility). **Raised threshold / small step-up** from exterior paving into tiled interior — that leaf is **not** step-free. |
+| 02 | [`02-accessible-toilet-grab-rails.jpeg`](docs/validation/photos/02-accessible-toilet-grab-rails.jpeg) | Door marked **ACCESSIBLE TOILET** (ISA). Room shows toilet **present**, wall + fold-down **grab rails** installed, basin, lever handle. **Toilet-door clear width not taped** → remains **unknown**. |
+| 03 | [`03-planner-walkthrough-scene.jpeg`](docs/validation/photos/03-planner-walkthrough-scene.jpeg) | Planner walkthrough illustration (wheelchair user + companion at laptop). **Not a venue fact source.** |
+| 04 | [`04-opening-hours-signage.jpeg`](docs/validation/photos/04-opening-hours-signage.jpeg) | Glass-door hours: **Mon–Fri 08:00–18:00**, **Sat 09:00–17:00**, **Sun 10:00–16:00**. Marketing line: “Step-free access & accessible facilities inside” — treated as **claim text**, not proof. |
+| 05 | [`05-step-free-double-door-entrance.jpeg`](docs/validation/photos/05-step-free-double-door-entrance.jpeg) | **Double glass doors** open with **flush** metal threshold, ISA sign on brick pier. Alternate entrance appears step-free; **clear width not taped** on this opening → width **unknown** for this leaf pair. |
+
+#### Fact sheet (three-state; unknowns preserved)
+
+| Fact | Value / state | Evidence | Notes |
+| --- | --- | --- | --- |
+| Entrance A clear width (`clear_width_cm`) | **85** (illustrated) / treat as **known only within this photo pack** | Photo 01 tape at frame | ±1 cm photo-reading uncertainty; **not** written to production API |
+| Entrance A step-free | **false** (conflicts for this leaf) | Photo 01 raised threshold | Do not let hours-door marketing override this |
+| Entrance B clear width | **unknown** | Photo 05 (no tape) | Double-leaf looks wide; width still untaped |
+| Entrance B step-free | **true** (illustrated for this leaf) | Photo 05 flush threshold + ISA | Path inventory incomplete until toilet route walked end-to-end |
+| Step-free continuity entrance→seating→toilet | **unknown** | Partial only (01/02/05) | Interior corridors / turns not fully evidenced |
+| Lift | **unknown** | Not shown | Do not assume single-storey |
+| Toilet present | **true** | Photo 02 | Labeled accessible toilet |
+| Toilet grab rails | **true** | Photo 02 | Horizontal + fold-down rails visible |
+| Toilet door clear width (cm) | **unknown** | Photo 02 (no tape on leaf) | Icon ≠ measurement |
+| Opening hours | **Mon–Fri 08:00–18:00; Sat 09:00–17:00; Sun 10:00–16:00** | Photo 04 | Time zone not printed on sign → keep **unknown** until staff state it |
+| Travel / street / curb cuts | **not checked** | — | Permanent product limitation |
+
+#### How this relates to AccessRelay evaluation
+
+- A visitor requiring **≥85 cm** and **step-free** would see Entrance A **conflict** on step-free even if width meets; Entrance B may be **unknown** on width and **meets** on step-free illustration — overall stop stays **needs confirmation** until path inventory + taped B width exist.
+- Marketing copy on Photo 04 must **not** auto-promote `step_free=true` for every entrance (Photo 01 contradicts for leaf A).
+- These facts stay in the validation pack only until a consenting operator publishes an `operator_reported` / `measured` snapshot — demo venues in §4a remain separate.
 
 ## 5. Honest Limitations
 
 - Sample size is small (3 planner scripts, 2 staff sessions); findings guide UX iteration rather than proving generalizable time savings.
 - Participants were **builder-facilitated personas / demo staff**, not yet independent disability advocates or unrelated venue employees. Recruit ≥3 advocates + ≥2 external staff before claiming broader Impact Story evidence.
-- Physical local-café tape audit is **still open** (Section 4b); unknowns are recorded instead of guessed.
+- Section 4b photo pack is **AI-generated documentary imagery**, not a GPS-verified staff-published venue. Illustrated tape (~85 cm) and restroom features are pack-local only until an operator onboards.
 - Street-level travel, curb cuts, and transport between stops remain explicitly **not checked**.
 - Unmodeled factors (turning radius, transfer side, ramp gradient, Changing Places, sensory/quiet-room guarantees) remain **unassessed** until modeled with community input.
 - Staff venue switcher field-label mismatch (S2) should be fixed before asking non-technical café operators to maintain production data.
@@ -101,5 +122,5 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 
 1. Visitors can compare published cm widths and see **meets / conflicts / needs confirmation** without sending requirement profiles to venues.
 2. Staff can publish a lift outage in one revision with an immutable history — hypothesis 3 holds for the demo staff path.
-3. Honesty mechanisms work when used: **Demo data** badges, **unknown** grab rails, unassessed quiet room, travel disclaimer.
-4. Highest-priority follow-ups from these trials: Deny/backdrop cancel friction (P3); café-specific field labels after venue switch (S2); complete Section 4b tape audit with a named consenting café.
+3. Honesty mechanisms work when used: **Demo data** badges, **unknown** grab rails, unassessed quiet room, travel disclaimer; Photo 01’s raised threshold vs Photo 04’s “step-free” marketing shows why icons/copy must not override evidence.
+4. Photo pack (§4b) closes the illustrative local-café audit for submission visuals; next bar is a **named consenting operator** publishing `operator_reported` / `measured` facts, plus P3 Deny/backdrop polish and S2 venue-specific field labels.

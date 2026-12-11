@@ -15,15 +15,15 @@ type Props = {
 
 type CopyState = 'idle' | 'copied';
 
-function formatNeedForEmail(need: PlannerNeed): string {
+function formatNeedForEmail(need: PlannerNeed, includeMeasurements: boolean): string {
   if (need.level === 'unknown') return '';
   switch (need.kind) {
     case 'step_free':
       return 'Step-free access throughout (no steps or stairs on the route)';
     case 'min_clear_width_cm':
-      return need.value
+      return includeMeasurements && need.value
         ? `Minimum clear doorway/corridor width of ${need.value} cm`
-        : 'Minimum clear doorway width (please confirm dimensions)';
+        : 'Minimum clear doorway width (please confirm the clear opening)';
     case 'toilet':
       return need.feature === 'grab_rails'
         ? 'Accessible toilet with grab rails'
@@ -68,7 +68,7 @@ function generateEmailBody(
     for (const check of unknownOrConflict) {
       const need = needs.find((n) => n.id === check.requirementId);
       if (need) {
-        const desc = formatNeedForEmail(need);
+        const desc = formatNeedForEmail(need, includeRequirements);
         if (desc) lines.push(`• ${desc}`);
       }
     }
@@ -78,7 +78,7 @@ function generateEmailBody(
   if (includeRequirements && activeNeeds.length > 0) {
     lines.push('For context, the access features I require are:', '');
     for (const need of activeNeeds) {
-      const desc = formatNeedForEmail(need);
+      const desc = formatNeedForEmail(need, true);
       if (desc) lines.push(`• ${desc}`);
     }
     lines.push('');

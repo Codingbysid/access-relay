@@ -481,9 +481,60 @@ async function writeCoordinatorActions(dest) {
   // __accessrelayEvaluatePublicCase, and bridge iframes cannot see parent globals.
   const bridgeEvaluate = `import { evaluate } from '../evaluate-browser.js';
 
+const RESEARCH_PUBLIC_FIELDS = ['placeId', 'venueName', 'officialWebsiteUrl', 'visitDate'];
+const RESEARCH_URL = ${JSON.stringify(`${API_BASE}/api/v1/research/venue-facts`)};
+
+function publicResearchBody(args) {
+  const body = {};
+  if (!args || typeof args !== 'object') return body;
+  for (const key of RESEARCH_PUBLIC_FIELDS) {
+    const value = args[key];
+    if (typeof value === 'string' && value.trim()) body[key] = value.trim();
+  }
+  return body;
+}
+
 // Profile/snapshot travel as JSON strings because the runtime action schema subset
 // rejects open objects (additionalProperties must be false).
 export function registerActions(actions) {
+  actions.register({
+    name: 'research_public_venue',
+    description:
+      'Reads published accessibility text from an official public website. Accepts only placeId, venueName, officialWebsiteUrl, and visitDate. Never accepts private requirements.',
+    effect: 'read',
+    availability: 'local-only',
+    callerOrigins: ['*'],
+    timeoutMs: 20000,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['officialWebsiteUrl'],
+      properties: {
+        placeId: { type: 'string', minLength: 1, maxLength: 300 },
+        venueName: { type: 'string', minLength: 1, maxLength: 300 },
+        officialWebsiteUrl: { type: 'string', minLength: 8, maxLength: 2000 },
+        visitDate: { type: 'string', minLength: 10, maxLength: 10 },
+      },
+    },
+    execute: async (args) => {
+      const body = publicResearchBody(args);
+      if (!body.officialWebsiteUrl) {
+        throw new Error('officialWebsiteUrl is required.');
+      }
+      const response = await fetch(RESEARCH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        const message = payload?.error?.message || payload?.message || 'Venue research failed.';
+        throw new Error(message);
+      }
+      globalThis.__accessrelayLastPublicResearch = payload;
+      return payload;
+    },
+  });
   actions.register({
     name: 'evaluate_public_case',
     description:

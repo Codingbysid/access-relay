@@ -90,20 +90,8 @@ function heuristicClaims(pageText: string, sourceUrl: string): ExtractedClaimDra
     });
   }
 
-  const widthMatch = pageText.match(
-    /(?:clear\s+)?(?:door(?:way)?|entrance)\s+width[^\d]{0,20}(\d{2,3})\s*(?:cm|centimetres?|centimeters?)/i,
-  );
-  if (widthMatch?.[1]) {
-    claims.push({
-      property: 'clear_width_cm',
-      value: Number(widthMatch[1]),
-      unit: 'cm',
-      state: 'known',
-      supportingQuote: widthMatch[0].slice(0, 240),
-      sourceUrl,
-      observedOrPublishedAt: null,
-    });
-  }
+  // Clear width is never inferred by the heuristic. A centimetre figure in prose
+  // is not a measured claim until a grounded extractor quotes it verbatim.
 
   // If page mentions accessibility vaguely without specifics, leave unknown intentionally.
   if (claims.length === 0 && /accessib|wheelchair/i.test(lower)) {

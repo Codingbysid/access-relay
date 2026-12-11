@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { evaluateEvidence, type EvidenceAssessment } from '@accessrelay/access-engine';
 import type { VenueEvidenceRecord } from '@accessrelay/contracts';
-import { buildEvidenceRecord, researchVenueFacts, type ResearchApiResult } from '../../lib/research-api.js';
+import { buildEvidenceRecord, type ResearchApiResult } from '../../lib/research-api.js';
+import { researchThroughPlanner, type ResearchPath } from '../../lib/planner-runtime.js';
 import { buildProfile } from '../../lib/profile.js';
 import type { AccessNeedLevel, PlannerNeed, PlannerStop, RequirementDraft, StopVisit } from '../../types.js';
 import { StatusBadge } from '../StatusBadge.js';
@@ -30,6 +31,7 @@ export type StopResult =
       warnings: string[];
       extractionMode: string;
       retrievedAt: string;
+      researchPath: ResearchPath;
     }
   | { status: 'error'; error: string };
 
@@ -107,6 +109,7 @@ export function Step4ConsentResearch({
   onProtocolOpen,
 }: Props) {
   const [consentGiven, setConsentGiven] = useState(false);
+  const [consentDenied, setConsentDenied] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const stopsWithWebsite = stops.filter((s) => s.officialWebsiteUrl);
@@ -134,7 +137,7 @@ export function Step4ConsentResearch({
       const stopVisit = stopVisits[stops.indexOf(stop)];
       if (!stop.officialWebsiteUrl) continue;
 
-      const response = await researchVenueFacts(
+      const researched = await researchThroughPlanner(
         {
           officialWebsiteUrl: stop.officialWebsiteUrl,
           placeId: stop.placeId,
@@ -143,6 +146,7 @@ export function Step4ConsentResearch({
         },
         abort.signal,
       );
+      const response = researched.response;
 
       if (abort.signal.aborted) break;
 
@@ -181,6 +185,7 @@ export function Step4ConsentResearch({
         warnings: result.warnings,
         extractionMode: result.extractionMode,
         retrievedAt: result.pagesFetched[0]?.retrievedAt ?? new Date().toISOString(),
+        researchPath: researched.path,
       };
       onResultsChange({ ...updated });
     }
@@ -203,12 +208,13 @@ export function Step4ConsentResearch({
     onResultsChange(updated);
 
     const stopVisit = stopVisits[stops.indexOf(stop)];
-    const response = await researchVenueFacts({
+    const researched = await researchThroughPlanner({
       officialWebsiteUrl: stop.officialWebsiteUrl,
       placeId: stop.placeId,
       venueName: stop.label,
       visitDate: stopVisit?.date,
     });
+    const response = researched.response;
 
     if (!response.ok) {
       onResultsChange({ ...updated, [stop.id]: { status: 'error', error: response.error } });
@@ -243,6 +249,7 @@ export function Step4ConsentResearch({
         warnings: result.warnings,
         extractionMode: result.extractionMode,
         retrievedAt: result.pagesFetched[0]?.retrievedAt ?? new Date().toISOString(),
+        researchPath: researched.path,
       },
     });
   }
@@ -318,16 +325,31 @@ export function Step4ConsentResearch({
             </div>
 
             {stopsWithWebsite.length > 0 ? (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => {
-                  setConsentGiven(true);
-                  void runResearch();
-                }}
-              >
-                Approve &amp; start research
-              </button>
+              <div className="step-panel__actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setConsentDenied(true)}
+                >
+                  Do not contact these sites
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setConsentDenied(false);
+                    setConsentGiven(true);
+                    void runResearch();
+                  }}
+                >
+                  Approve &amp; start research
+                </button>
+              </div>
+            ) : null}
+            {consentDenied ? (
+              <p className="sidebar-lede" role="status">
+                No research requests were sent. You can still go back and edit stops.
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -389,6 +411,11 @@ export function Step4ConsentResearch({
                       <div className="research-success">
                         <div className="research-status-row">
                           <StatusBadge status={result.assessment.status} />
+                          <span className="source-type-badge">
+                            {result.researchPath === 'agent-runtime'
+                              ? 'accessrelay_planner runtime'
+                              : 'Deterministic fallback'}
+                          </span>
                           <span className="source-type-badge">
                             {result.extractionMode === 'gemini_grounded'
                               ? 'AI grounded'

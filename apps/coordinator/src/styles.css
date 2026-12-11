@@ -1455,6 +1455,17 @@ textarea {
 .step-panel {
   width: min(760px, calc(100% - 2rem));
   margin: 2rem auto 4rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.planner-step-nav,
+.planner-step-list,
+.added-stops,
+.email-draft-card,
+.search-result-card {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .step-panel__content {

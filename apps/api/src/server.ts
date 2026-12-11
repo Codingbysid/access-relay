@@ -161,7 +161,7 @@ export async function buildServer(options: BuildServerOptions) {
       await api.register(publicRoutes);
       await api.register(adminRoutes);
       await api.register(inferenceRoutes(options.config));
-      await api.register(placesRoutes(options.config));
+      await api.register(placesRoutes(options.config, db, now));
       await api.register(researchRoutes(options.config));
     },
     { prefix: '/api/v1' },

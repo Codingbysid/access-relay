@@ -172,11 +172,19 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
               </button>
             </div>
 
-            {searchState.status === 'error' && searchState.code === 'PROVIDER_NOT_CONFIGURED' ? (
+            {searchState.status === 'error' &&
+            (searchState.code === 'PROVIDER_NOT_CONFIGURED' ||
+              searchState.code === 'PLACES_DISABLED' ||
+              searchState.code === 'PLACES_QUOTA_EXCEEDED' ||
+              searchState.code === 'RATE_LIMITED') ? (
               <div className="search-notice search-notice--warn" role="status">
                 <p>
-                  <strong>Place search is not available</strong> in this deployment. Switch to
-                  &ldquo;Enter official venue website&rdquo; to add stops directly.
+                  <strong>
+                    {searchState.code === 'PLACES_QUOTA_EXCEEDED' || searchState.code === 'RATE_LIMITED'
+                      ? 'Place search limit reached for now'
+                      : 'Place search is not available'}
+                  </strong>
+                  — you can still enter any venue&rsquo;s official website directly.
                 </p>
                 <button
                   type="button"

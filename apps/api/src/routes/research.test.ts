@@ -89,5 +89,27 @@ describe('researchVenueFacts', () => {
     );
     expect(result.claims.every((c) => c.observedOrPublishedAt === null)).toBe(true);
     expect(result.contactEmail).toBe('access@museum.example');
+    expect(result.claims.some((claim) => claim.property === 'clear_width_cm')).toBe(false);
+  });
+
+  it('does not invent clear_width_cm or observedOrPublishedAt when Gemini is off', async () => {
+    const html = `
+      <html><body>
+        <p>The entrance door width is 90 cm and the corridor is wide.</p>
+        <p>Published on 1 January 2020.</p>
+      </body></html>
+    `;
+    const result = await researchVenueFacts(
+      testConfig({ aiEnabled: false }),
+      { officialWebsiteUrl: 'https://museum.example/access', venueName: 'City Museum' },
+      {
+        fetchImpl: async () =>
+          new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+        resolveHostname: async () => ['203.0.113.10'],
+      },
+    );
+    expect(result.extractionMode).toBe('ai_disabled');
+    expect(result.claims.some((claim) => claim.property === 'clear_width_cm')).toBe(false);
+    expect(result.claims.every((claim) => claim.observedOrPublishedAt === null)).toBe(true);
   });
 });

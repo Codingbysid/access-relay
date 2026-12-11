@@ -39,6 +39,11 @@ function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     demoSessionRateLimitMax: 10,
     demoSessionRateLimitWindowMs: 60_000,
     googlePlacesApiKey: null,
+    placesEnabled: true,
+    placesDailyLimit: 60,
+    placesMonthlyLimit: 800,
+    placesIpLimit: 15,
+    placesIpWindowMs: 10 * 60 * 1000,
     ...overrides,
   };
 }
@@ -122,8 +127,29 @@ describe('mapRawPlace', () => {
 // ---------------------------------------------------------------------------
 
 // We use a stub Db to avoid needing a real database in unit tests.
+const quotaCounts = new Map<string, number>();
+
+async function quotaQuery(sql: string, params: unknown[] = []) {
+  if (sql.includes('INSERT INTO places_budgets')) {
+    const id = String(params[0]);
+    if (!quotaCounts.has(id)) quotaCounts.set(id, 0);
+    return { rows: [], rowCount: 1 };
+  }
+  if (sql.includes('UPDATE places_budgets')) {
+    const id = String(params[0]);
+    const limit = Number(params[1]);
+    const current = quotaCounts.get(id) ?? 0;
+    if (current >= limit) return { rows: [], rowCount: 0 };
+    quotaCounts.set(id, current + 1);
+    return { rows: [{ hit_count: current + 1 }], rowCount: 1 };
+  }
+  return { rows: [], rowCount: 0 };
+}
+
+const quotaClient = { query: quotaQuery, release: () => undefined };
 const stubDb = {
-  query: async () => ({ rows: [] }),
+  query: quotaQuery,
+  connect: async () => quotaClient,
   end: async () => undefined,
 } as unknown as import('../db.js').Db;
 
@@ -147,6 +173,7 @@ const MOCK_PLACE = {
 
 describe('POST /api/v1/places/search', () => {
   beforeEach(() => {
+    quotaCounts.clear();
     vi.stubGlobal('fetch', vi.fn());
   });
   afterEach(() => {
@@ -251,6 +278,7 @@ describe('POST /api/v1/places/search', () => {
 
 describe('GET /api/v1/places/:placeId', () => {
   beforeEach(() => {
+    quotaCounts.clear();
     vi.stubGlobal('fetch', vi.fn());
   });
   afterEach(() => {

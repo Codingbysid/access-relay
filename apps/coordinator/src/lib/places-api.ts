@@ -85,14 +85,17 @@ export async function searchPlaces(
   const data = raw as Record<string, unknown>;
 
   if (!response.ok) {
+    const nested =
+      data['error'] && typeof data['error'] === 'object'
+        ? (data['error'] as Record<string, unknown>)
+        : null;
     const error =
-      typeof data['message'] === 'string' ? data['message'] : `HTTP ${response.status}`;
+      (nested && typeof nested['message'] === 'string' && nested['message']) ||
+      (typeof data['message'] === 'string' ? data['message'] : `HTTP ${response.status}`);
     const code =
-      typeof data['error'] === 'string'
-        ? data['error']
-        : response.status === 503
-          ? 'PROVIDER_NOT_CONFIGURED'
-          : 'API_ERROR';
+      (nested && typeof nested['code'] === 'string' && nested['code']) ||
+      (typeof data['error'] === 'string' ? data['error'] : '') ||
+      (response.status === 503 ? 'PROVIDER_NOT_CONFIGURED' : 'API_ERROR');
     return { ok: false, error, code };
   }
 

@@ -74,7 +74,8 @@
     "module": "./site-actions.js",
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
-      "evaluate_public_case"
+      "evaluate_public_case",
+      "research_public_venue"
     ]
   }
 }

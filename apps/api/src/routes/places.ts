@@ -16,6 +16,8 @@
 
 import type { FastifyPluginAsync } from 'fastify';
 import type { AppConfig } from '../config.js';
+import type { Db } from '../db.js';
+import { consumePlacesQuota } from '../domain/places-quota.js';
 import { ApiError } from '../errors.js';
 
 // ---------------------------------------------------------------------------
@@ -25,7 +27,10 @@ import { ApiError } from '../errors.js';
 const PLACES_BASE = 'https://places.googleapis.com/v1/places';
 const FETCH_TIMEOUT_MS = 10_000;
 
-/** Fields requested from Google for a single place (details endpoint). */
+/** Pro-tier fields for text search. Enterprise fields are requested only on place details. */
+const SEARCH_FIELDS = ['id', 'displayName', 'formattedAddress', 'location', 'types'] as const;
+
+/** Enterprise fields plus identity, requested only when a visitor opens one place. */
 const DETAIL_FIELD_MASK = [
   'id',
   'displayName',
@@ -39,10 +44,10 @@ const DETAIL_FIELD_MASK = [
   'nationalPhoneNumber',
 ].join(',');
 
-/** Fields requested from Google for a search response (prefixed with "places."). */
-const SEARCH_FIELD_MASK = DETAIL_FIELD_MASK.split(',')
-  .map((f) => `places.${f}`)
-  .join(',');
+const SEARCH_FIELD_MASK = SEARCH_FIELDS.map((field) => `places.${field}`).join(',');
+
+const SEARCH_CACHE_TTL_MS = 8 * 60 * 1000;
+const searchCache = new Map<string, { expiresAt: number; places: MappedPlace[] }>();
 
 /** Attribution required by the Google Maps Platform Terms of Service. */
 const ATTRIBUTION = {
@@ -257,7 +262,31 @@ async function fetchPlacesSearch(
 // Route factory
 // ---------------------------------------------------------------------------
 
-export function placesRoutes(config: AppConfig): FastifyPluginAsync {
+function assertPlacesEnabled(config: AppConfig): void {
+  if (!config.placesEnabled) {
+    throw new ApiError(
+      'PLACES_DISABLED',
+      'Place search is turned off. You can still enter any venue official website directly.',
+      503,
+    );
+  }
+}
+
+async function meterPlacesCall(config: AppConfig, db: Db, now: Date, clientIp: string): Promise<void> {
+  await consumePlacesQuota({
+    db,
+    now,
+    clientIp,
+    limits: {
+      dailyLimit: config.placesDailyLimit,
+      monthlyLimit: config.placesMonthlyLimit,
+      ipLimit: config.placesIpLimit,
+      ipWindowMs: config.placesIpWindowMs,
+    },
+  });
+}
+
+export function placesRoutes(config: AppConfig, db: Db, now: () => Date = () => new Date()): FastifyPluginAsync {
   return async (app) => {
     /**
      * POST /api/v1/places/search
@@ -268,6 +297,7 @@ export function placesRoutes(config: AppConfig): FastifyPluginAsync {
      * Always includes Google attribution metadata.
      */
     app.post('/places/search', async (request) => {
+      assertPlacesEnabled(config);
       if (!config.googlePlacesApiKey) {
         throw new ApiError(
           'PROVIDER_NOT_CONFIGURED',
@@ -294,8 +324,16 @@ export function placesRoutes(config: AppConfig): FastifyPluginAsync {
         maxResultCount = rawMax;
       }
 
+      const cacheKey = `${query.toLowerCase()}|${maxResultCount}`;
+      const cached = searchCache.get(cacheKey);
+      if (cached && cached.expiresAt > now().getTime()) {
+        return { places: cached.places, attribution: ATTRIBUTION, cache: 'hit' };
+      }
+
+      await meterPlacesCall(config, db, now(), request.ip || 'unknown');
       const places = await fetchPlacesSearch(config.googlePlacesApiKey, query, maxResultCount);
-      return { places, attribution: ATTRIBUTION };
+      searchCache.set(cacheKey, { places, expiresAt: now().getTime() + SEARCH_CACHE_TTL_MS });
+      return { places, attribution: ATTRIBUTION, cache: 'miss' };
     });
 
     /**
@@ -307,6 +345,7 @@ export function placesRoutes(config: AppConfig): FastifyPluginAsync {
      * Always includes Google attribution metadata.
      */
     app.get<{ Params: { placeId: string } }>('/places/:placeId', async (request) => {
+      assertPlacesEnabled(config);
       if (!config.googlePlacesApiKey) {
         throw new ApiError(
           'PROVIDER_NOT_CONFIGURED',
@@ -320,6 +359,7 @@ export function placesRoutes(config: AppConfig): FastifyPluginAsync {
         throw new ApiError('BAD_REQUEST', 'Invalid placeId.', 400);
       }
 
+      await meterPlacesCall(config, db, now(), request.ip || 'unknown');
       const place = await fetchPlaceDetails(config.googlePlacesApiKey, placeId);
       if (!place) {
         throw new ApiError('NOT_FOUND', `Place not found: ${placeId}.`, 404);

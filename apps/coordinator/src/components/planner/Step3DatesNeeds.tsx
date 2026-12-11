@@ -112,7 +112,9 @@ export function Step3DatesNeeds({
                 <label htmlFor={`date-${stop.id}`}>Date</label>
                 <input
                   id={`date-${stop.id}`}
-                  type="date"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="YYYY-MM-DD"
                   value={visit.date}
                   min={todayLocalDate()}
                   onChange={(e) => updateVisit(stop.id, { date: e.target.value })}

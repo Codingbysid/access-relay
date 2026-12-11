@@ -101,6 +101,10 @@ export function Step1Welcome({ area, onAreaChange, onNext }: Props) {
           </button>
         </div>
 
+        <p className="sidebar-lede">
+          <a href="?demo=1">Try multi-origin agentic venue demo</a>
+        </p>
+
         <div className="step-panel__privacy-note">
           <span aria-hidden="true">🔒</span>
           <span>

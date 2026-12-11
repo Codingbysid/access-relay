@@ -497,6 +497,41 @@ describe('Funded inference gateway (real PostgreSQL)', () => {
       }),
     ) as typeof fetch;
   }
+
+  it('prunes expired inference budget and session-run rows older than 7 days', async () => {
+    const { cleanupExpiredQuotaRows, resetQuotaCleanupThrottleForTests } = await import(
+      '../../apps/api/src/domain/quotas.js'
+    );
+    resetQuotaCleanupThrottleForTests();
+
+    const stale = new Date(FIXED_NOW.getTime() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    const fresh = new Date(FIXED_NOW.getTime() + 60 * 60 * 1000).toISOString();
+
+    await db.query(
+      `INSERT INTO inference_budgets (bucket_id, reserved_tokens, settled_tokens, reset_at)
+       VALUES ('stale-bucket', 1, 1, $1::timestamptz), ('fresh-bucket', 2, 0, $2::timestamptz)`,
+      [stale, fresh],
+    );
+    await db.query(
+      `INSERT INTO inference_session_runs (session_id, run_id, created_at)
+       VALUES ('sess-old', 'run-old', $1::timestamptz), ('sess-new', 'run-new', $2::timestamptz)`,
+      [stale, FIXED_NOW.toISOString()],
+    );
+
+    const result = await cleanupExpiredQuotaRows(db, FIXED_NOW);
+    expect(result.budgetsDeleted).toBeGreaterThanOrEqual(1);
+    expect(result.sessionRunsDeleted).toBeGreaterThanOrEqual(1);
+
+    const budgets = await db.query<{ bucket_id: string }>(
+      `SELECT bucket_id FROM inference_budgets WHERE bucket_id IN ('stale-bucket', 'fresh-bucket')`,
+    );
+    expect(budgets.rows.map((row) => row.bucket_id)).toEqual(['fresh-bucket']);
+
+    const runs = await db.query<{ session_id: string }>(
+      `SELECT session_id FROM inference_session_runs WHERE session_id IN ('sess-old', 'sess-new')`,
+    );
+    expect(runs.rows.map((row) => row.session_id)).toEqual(['sess-new']);
+  });
 });
 
 async function resetSchema(db: Db) {

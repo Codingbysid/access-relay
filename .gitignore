@@ -20,3 +20,4 @@ apps/coordinator/public/*
 # Temporarily local-only until `gh auth` has workflow scope
 .github/workflows/
 
+.local/

@@ -57,6 +57,9 @@ export async function reserveInferenceQuota(input: {
   const sessionBucketResetAt = new Date(input.now.getTime() + 24 * 60 * 60 * 1000);
 
   try {
+    // Best-effort retention; never blocks a reserve on cleanup failure.
+    void maybeCleanupExpiredQuotaRows(input.db, input.now).catch(() => undefined);
+
     return await withTransaction(input.db, async (client) => {
       await ensureBucket(client, dailyId, resetAt, input.now);
       await ensureBucket(client, inflightId, sessionBucketResetAt, input.now);
@@ -235,4 +238,67 @@ async function ensureBucket(
            reset_at = CASE WHEN inference_budgets.reset_at <= $3::timestamptz THEN EXCLUDED.reset_at ELSE inference_budgets.reset_at END`,
     [bucketId, resetAt.toISOString(), now.toISOString()],
   );
+}
+
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+let lastCleanupAtMs = 0;
+
+export type QuotaCleanupResult = {
+  budgetsDeleted: number;
+  sessionRunsDeleted: number;
+};
+
+/**
+ * Opportunistic retention cleanup (at most once per hour per process).
+ * Deletes expired inference budget buckets and old session-run rows.
+ */
+export async function maybeCleanupExpiredQuotaRows(
+  db: Db,
+  now: Date = new Date(),
+): Promise<QuotaCleanupResult | null> {
+  const nowMs = now.getTime();
+  if (nowMs - lastCleanupAtMs < CLEANUP_INTERVAL_MS) {
+    return null;
+  }
+  lastCleanupAtMs = nowMs;
+  return cleanupExpiredQuotaRows(db, now);
+}
+
+/** Testable cleanup that always runs (no throttle). */
+export async function cleanupExpiredQuotaRows(
+  db: Db,
+  now: Date = new Date(),
+): Promise<QuotaCleanupResult> {
+  const cutoff = new Date(now.getTime() - RETENTION_MS).toISOString();
+  try {
+    const budgets = await db.query(
+      `DELETE FROM inference_budgets
+       WHERE reset_at < $1::timestamptz
+       RETURNING bucket_id`,
+      [cutoff],
+    );
+    const runs = await db.query(
+      `DELETE FROM inference_session_runs
+       WHERE created_at < $1::timestamptz
+       RETURNING session_id`,
+      [cutoff],
+    );
+    return {
+      budgetsDeleted: budgets.rowCount ?? 0,
+      sessionRunsDeleted: runs.rowCount ?? 0,
+    };
+  } catch (error) {
+    throw new ApiError(
+      'DEPENDENCY_UNAVAILABLE',
+      'Quota store unavailable while cleaning expired rows.',
+      503,
+      { cause: error instanceof Error ? error.message : String(error) },
+    );
+  }
+}
+
+/** Reset cleanup throttle — for tests only. */
+export function resetQuotaCleanupThrottleForTests(): void {
+  lastCleanupAtMs = 0;
 }

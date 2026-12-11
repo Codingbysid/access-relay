@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { evaluate } from '@accessrelay/access-engine';
 import type { PublicResearchTask } from '@accessrelay/agent-adapter';
 import { EvidenceCard } from './components/EvidenceCard.js';
+import { ProtocolInspector } from './components/ProtocolInspector.js';
 import { RequirementsForm } from './components/RequirementsForm.js';
 import { StatusBadge } from './components/StatusBadge.js';
 import { compareStopEvidence } from './lib/compare.js';
@@ -55,6 +56,7 @@ export function App() {
   const [rememberOrigin, setRememberOrigin] = useState(false);
   const [fundedSession, setFundedSession] = useState<FundedSession | null>(null);
   const [fundedStatus, setFundedStatus] = useState('Funded inference idle.');
+  const [protocolOpen, setProtocolOpen] = useState(false);
 
   const activeLoad = useRef<PeerLoadHandle | null>(null);
   const fundedAbort = useRef<AbortController | null>(null);
@@ -604,12 +606,27 @@ export function App() {
               </details>
             </div>
 
-            <p className="privacy-footer">
-              Checks happen locally in your browser. Your needs are never sent to venues.
-            </p>
+            <div className="privacy-footer-row">
+              <p className="privacy-footer">
+                Checks happen locally in your browser. Your needs are never sent to venues.
+              </p>
+              <button
+                type="button"
+                className="btn-ghost btn-sm protocol-trigger"
+                onClick={() => setProtocolOpen(true)}
+              >
+                Protocol Inspector
+              </button>
+            </div>
           </section>
         </div>
       </main>
+
+      <ProtocolInspector
+        open={protocolOpen}
+        onClose={() => setProtocolOpen(false)}
+        evidence={evidence}
+      />
     </div>
   );
 }

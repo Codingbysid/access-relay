@@ -2,18 +2,27 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { StaffSignIn } from './components/StaffSignIn.js';
 import {
+  DEFAULT_VENUE_ID,
+  fetchMyVenues,
+  fetchPublicationHistory,
   fetchPublicSnapshot,
   liftFactValue,
   loadDraft,
   publishDraft,
   readFactNumber,
+  readOpeningHours,
+  readTriStateBool,
   saveDraft,
   setDoorwayWidths,
   setLiftStatus,
-  VENUE_ID,
+  setOpeningHours,
+  setToiletFacts,
   type AuthCredential,
+  type PublicationHistoryItem,
   type PublicSnapshot,
   type PublishResponse,
+  type StaffVenueSummary,
+  type TriStateBool,
 } from './lib/api.js';
 import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase.js';
 
@@ -29,10 +38,17 @@ export function App() {
   const [devAuthEnabled, setDevAuthEnabled] = useState(false);
   const [testSubject, setTestSubject] = useState(DEFAULT_TEST_SUBJECT);
 
+  const [venueId, setVenueId] = useState(DEFAULT_VENUE_ID);
+  const [myVenues, setMyVenues] = useState<StaffVenueSummary[]>([]);
+  const [history, setHistory] = useState<PublicationHistoryItem[]>([]);
   const [snapshot, setSnapshot] = useState<PublicSnapshot | null>(null);
   const [liftStatus, setLiftStatusState] = useState<'operational' | 'unavailable'>('operational');
   const [mainWidthCm, setMainWidthCm] = useState<string>('90');
   const [sideWidthCm, setSideWidthCm] = useState<string>('100');
+  const [toiletPresent, setToiletPresent] = useState<TriStateBool>('true');
+  const [toiletGrabRails, setToiletGrabRails] = useState<TriStateBool>('true');
+  const [opensAt, setOpensAt] = useState('09:00');
+  const [closesAt, setClosesAt] = useState('17:00');
   const [changeSummary, setChangeSummary] = useState<string>(
     'Main lift out of service; ground-floor route remains open.',
   );
@@ -60,11 +76,11 @@ export function App() {
     };
   }, [supabase]);
 
-  async function reloadSnapshot() {
+  async function reloadSnapshot(targetVenueId: string = venueId) {
     setBusy(true);
     setError(null);
     try {
-      const next = await fetchPublicSnapshot();
+      const next = await fetchPublicSnapshot(targetVenueId);
       setSnapshot(next);
       const currentLift = liftFactValue(next);
       if (currentLift === 'operational' || currentLift === 'unavailable') {
@@ -74,8 +90,15 @@ export function App() {
       const sideCm = readFactNumber(next, 'w-seg-side');
       if (mainCm !== null) setMainWidthCm(String(mainCm));
       if (sideCm !== null) setSideWidthCm(String(sideCm));
+      setToiletPresent(readTriStateBool(next, 'f-toilet-present'));
+      setToiletGrabRails(readTriStateBool(next, 'f-toilet-grab'));
+      const hours = readOpeningHours(next);
+      setOpensAt(hours.opensAt);
+      setClosesAt(hours.closesAt);
 
-      setStatus(`Public snapshot revision ${next.revision}; lift=${currentLift}.`);
+      setStatus(
+        `Public snapshot revision ${next.revision}; lift=${currentLift}; dataMode=${next.dataMode ?? 'unknown'}.`,
+      );
       setLog(JSON.stringify(next, null, 2));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -86,8 +109,8 @@ export function App() {
   }
 
   useEffect(() => {
-    void reloadSnapshot();
-  }, []);
+    void reloadSnapshot(venueId);
+  }, [venueId]);
 
   function activeCredential(): AuthCredential | null {
     if (session?.access_token) {
@@ -98,6 +121,35 @@ export function App() {
     }
     return null;
   }
+
+  useEffect(() => {
+    const credential = activeCredential();
+    if (!credential) {
+      setMyVenues([]);
+      setHistory([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const venues = await fetchMyVenues(credential);
+        if (cancelled) return;
+        setMyVenues(venues);
+        if (venues.length > 0 && !venues.some((item) => item.venueId === venueId)) {
+          setVenueId(venues[0]!.venueId);
+        }
+        const pubs = await fetchPublicationHistory(credential, venueId);
+        if (!cancelled) setHistory(pubs);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.access_token, devAuthEnabled, testSubject, venueId]);
 
   async function handleSignIn(email: string, password: string) {
     if (!supabase) return;
@@ -159,29 +211,40 @@ export function App() {
     setLastPublish(null);
     try {
       setStatus('Loading draft…');
-      const draft = await loadDraft(credential);
+      const draft = await loadDraft(credential, venueId);
       let documentBody = setLiftStatus(draft.document, liftStatus);
       documentBody = setDoorwayWidths(documentBody, {
         mainWidthCm: mainVal,
         sideWidthCm: sideVal,
       });
+      documentBody = setToiletFacts(documentBody, {
+        toiletPresent,
+        toiletGrabRails,
+      });
+      documentBody = setOpeningHours(documentBody, { opensAt, closesAt });
 
       setStatus(`Saving draft with lift=${liftStatus}…`);
-      const saved = await saveDraft(credential, draft.etag, documentBody);
+      const saved = await saveDraft(credential, draft.etag, documentBody, venueId);
 
       setStatus('Publishing server-backed revision…');
-      const published = await publishDraft(credential, {
-        draftVersion: saved.draftVersion,
-        expectedPublishedRevision: draft.currentPublishedRevision ?? 0,
-        changeSummary: summary,
-        idempotencyKey: `staff-edit-${crypto.randomUUID()}`,
-      });
+      const published = await publishDraft(
+        credential,
+        {
+          draftVersion: saved.draftVersion,
+          expectedPublishedRevision: draft.currentPublishedRevision ?? 0,
+          changeSummary: summary,
+          idempotencyKey: `staff-edit-${crypto.randomUUID()}`,
+        },
+        venueId,
+      );
       setLastPublish(published);
       setStatus(
-        `Published revision ${published.revision} via POST /api/v1/admin/venues/${VENUE_ID}/publish.`,
+        `Published revision ${published.revision} via POST /api/v1/admin/venues/${venueId}/publish.`,
       );
       setLog(JSON.stringify(published, null, 2));
-      await reloadSnapshot();
+      const pubs = await fetchPublicationHistory(credential, venueId);
+      setHistory(pubs);
+      await reloadSnapshot(venueId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setStatus('Publish failed.');
@@ -280,11 +343,27 @@ export function App() {
         <div className="editor-header">
           <div>
             <p className="eyebrow">Venue access editor</p>
-            <h1 className="editor-title">{VENUE_ID}</h1>
+            <h1 className="editor-title">{venueId}</h1>
             <p className="editor-subtitle">
               Keep public access information clear, specific, and current.
               {session?.user.email ? ` Signed in as ${session.user.email}.` : ''}
             </p>
+            {myVenues.length > 1 ? (
+              <label className="venue-switcher">
+                <span>Authorized venue</span>
+                <select
+                  value={venueId}
+                  disabled={busy}
+                  onChange={(event) => setVenueId(event.target.value)}
+                >
+                  {myVenues.map((item) => (
+                    <option key={item.venueId} value={item.venueId}>
+                      {item.label} ({item.venueId}) · {item.role}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
 
           {snapshot ? (
@@ -420,6 +499,70 @@ export function App() {
                 </div>
               </fieldset>
 
+              <fieldset className="editor-section">
+                <legend className="section-label-row">
+                  <span>Accessible toilet</span>
+                  <span className="muted-tag">Unknown is allowed</span>
+                </legend>
+                <div className="width-grid">
+                  <label className="width-box" htmlFor="toilet-present">
+                    Toilet present (f-toilet-present)
+                    <select
+                      id="toilet-present"
+                      value={toiletPresent}
+                      disabled={busy}
+                      onChange={(event) => setToiletPresent(event.target.value as TriStateBool)}
+                    >
+                      <option value="true">Present (known true)</option>
+                      <option value="false">Not present (known false)</option>
+                      <option value="unknown">Unknown — do not guess</option>
+                    </select>
+                  </label>
+                  <label className="width-box" htmlFor="toilet-grab">
+                    Grab rails (f-toilet-grab)
+                    <select
+                      id="toilet-grab"
+                      value={toiletGrabRails}
+                      disabled={busy}
+                      onChange={(event) => setToiletGrabRails(event.target.value as TriStateBool)}
+                    >
+                      <option value="true">Installed (known true)</option>
+                      <option value="false">Not installed (known false)</option>
+                      <option value="unknown">Unknown — do not guess</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset className="editor-section">
+                <legend className="section-label-row">
+                  <span>Opening hours</span>
+                  <span className="muted-tag">Applied to all visit options</span>
+                </legend>
+                <div className="width-grid">
+                  <label className="width-box" htmlFor="opens-at">
+                    Opens at
+                    <input
+                      id="opens-at"
+                      type="time"
+                      value={opensAt}
+                      disabled={busy}
+                      onChange={(event) => setOpensAt(event.target.value)}
+                    />
+                  </label>
+                  <label className="width-box" htmlFor="closes-at">
+                    Closes at
+                    <input
+                      id="closes-at"
+                      type="time"
+                      value={closesAt}
+                      disabled={busy}
+                      onChange={(event) => setClosesAt(event.target.value)}
+                    />
+                  </label>
+                </div>
+              </fieldset>
+
               <div className="editor-section">
                 <label className="field-label" htmlFor="change-summary">
                   Change summary
@@ -477,13 +620,27 @@ export function App() {
                   <dt>Side entrance</dt>
                   <dd className="tabular-nums">{sideWidthCm || '—'} cm</dd>
                 </div>
+                <div className="preview-row">
+                  <dt>Toilet present</dt>
+                  <dd>{toiletPresent}</dd>
+                </div>
+                <div className="preview-row">
+                  <dt>Grab rails</dt>
+                  <dd>{toiletGrabRails}</dd>
+                </div>
+                <div className="preview-row">
+                  <dt>Hours</dt>
+                  <dd className="tabular-nums">
+                    {opensAt}–{closesAt}
+                  </dd>
+                </div>
               </dl>
 
               <button
                 type="button"
                 className="btn-secondary btn-full"
                 disabled={busy}
-                onClick={() => void reloadSnapshot()}
+                onClick={() => void reloadSnapshot(venueId)}
               >
                 Reload public snapshot
               </button>
@@ -492,6 +649,33 @@ export function App() {
                 <summary>View raw snapshot JSON</summary>
                 <pre id="log">{log}</pre>
               </details>
+            </section>
+
+            <section className="card" aria-labelledby="history-heading">
+              <p className="eyebrow">Immutable audit trail</p>
+              <h2 id="history-heading" className="preview-title">
+                Published revision history
+              </h2>
+              {history.length === 0 ? (
+                <p className="field-hint">No publications loaded yet for this venue.</p>
+              ) : (
+                <ol className="history-timeline">
+                  {[...history]
+                    .sort((a, b) => b.revision - a.revision)
+                    .map((item) => (
+                      <li key={`${item.revision}-${item.contentHash}`}>
+                        <div className="history-timeline__head">
+                          <strong className="tabular-nums">Rev {item.revision}</strong>
+                          <span className="tabular-nums">{item.publishedAt}</span>
+                        </div>
+                        <p>{item.changeSummary || 'No change summary provided.'}</p>
+                        <p className="field-hint">
+                          by {item.publishedBy} · hash {item.contentHash.slice(0, 12)}…
+                        </p>
+                      </li>
+                    ))}
+                </ol>
+              )}
             </section>
 
             <section className="guidance-card" aria-labelledby="guidance-heading">

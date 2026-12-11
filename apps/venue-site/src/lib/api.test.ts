@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildAuthHeaders, setDoorwayWidths, setLiftStatus } from './api.js';
+import {
+  buildAuthHeaders,
+  setDoorwayWidths,
+  setLiftStatus,
+  setOpeningHours,
+  setToiletFacts,
+} from './api.js';
 
 describe('venue-site api helpers', () => {
   it('blocks test-subject auth outside DEV mode and uses bearer token in production', () => {
@@ -36,5 +42,29 @@ describe('venue-site api helpers', () => {
     const widened = setDoorwayWidths(operational, { mainWidthCm: 95, sideWidthCm: 105 }, now);
     expect(widened.facts[1]?.value).toBe(95);
     expect(widened.facts[2]?.value).toBe(105);
+  });
+
+  it('sets toilet tri-state facts and opening hours without inventing values', () => {
+    const now = new Date('2026-12-09T12:00:00.000Z');
+    const doc = {
+      facts: [
+        { id: 'f-toilet-present', property: 'toilet_present', value: true, state: 'known' },
+        { id: 'f-toilet-grab', property: 'toilet_grab_rails', value: true, state: 'known' },
+      ],
+      visitOptions: [
+        { id: 'opt-ground', label: 'Ground', requiredPathIds: [], opensAt: '09:00', closesAt: '17:00' },
+      ],
+    };
+
+    const unknownToilet = setToiletFacts(
+      doc,
+      { toiletPresent: 'unknown', toiletGrabRails: 'false' },
+      now,
+    );
+    expect(unknownToilet.facts[0]).toMatchObject({ value: null, state: 'unknown' });
+    expect(unknownToilet.facts[1]).toMatchObject({ value: false, state: 'known' });
+
+    const hours = setOpeningHours(unknownToilet, { opensAt: '10:00', closesAt: '18:30' });
+    expect(hours.visitOptions?.[0]).toMatchObject({ opensAt: '10:00', closesAt: '18:30' });
   });
 });

@@ -39,6 +39,27 @@ Missing information always remains **unknown**. AccessRelay does not infer doorw
 | `scripts/` | Upstream agent build/check (`agents-build.mjs`, `agents-check.mjs`), multi-origin local server, and BYOK helper |
 | `tests/` | PostgreSQL integration tests (`tests/integration/`) and Playwright E2E tests (`tests/e2e/`) |
 
+## Architecture (short)
+
+```text
+Browser planner (coordinator-peach)
+  ├─ local RequirementProfile (never sent to peers by default)
+  ├─ exact-origin consent → MessageChannel action bridges
+  ├─ AccessSnapshot capture → @accessrelay/access-engine (Meets | Unknown | Conflicts)
+  └─ Protocol Inspector → manifests / snapshots / evaluate_public_case simulator
+
+Venue origins (museum / cafés)
+  ├─ /agent-manifest.json + network.json + /bridge/action-bridge.html
+  └─ staff editor → Fastify admin draft/publish → immutable revisions
+
+Cloud Run API
+  ├─ public snapshots + visit options
+  ├─ Supabase JWT staff auth + memberships
+  └─ funded inference gateway with quota + 7-day retention cleanup
+```
+
+Privacy guarantee: structured visitor requirements stay in the tab. Deterministic guarantee: assessments come from published facts + `access-engine`, not LLM prose.
+
 ## Documentation
 
 | File | Contents |
@@ -46,6 +67,7 @@ Missing information always remains **unknown**. AccessRelay does not infer doorw
 | [PRD.md](PRD.md) | Problem, audience, MVP, user journeys, acceptance criteria, validation, and demonstration plan |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Browser/server boundaries, agent protocol, data contracts, evaluation rules, persistence, security, and deployment |
 | [BACKEND_IMPLEMENTATION.md](BACKEND_IMPLEMENTATION.md) | Repository layout, API contracts, auth, transactions, inference limits, and verification |
+| [VALIDATION.md](VALIDATION.md) | Field-trial template for visitor/staff walkthroughs and measured-venue audits (`Pending field trial` until filled) |
 
 ## Local Development
 
@@ -78,8 +100,8 @@ Missing information always remains **unknown**. AccessRelay does not infer doorw
 Latest verified workspace results:
 
 - `pnpm typecheck` — **7/7** workspace packages/apps pass (`tsc --noEmit`)
-- `pnpm test` — **100/100** Vitest unit tests pass across **16** files
-- `pnpm test:integration` — **22/22** PostgreSQL integration tests pass across **2** files
+- `pnpm test` — **102/102** Vitest unit tests pass across **16** files
+- `pnpm test:integration` — **23/23** PostgreSQL integration tests pass across **2** files
 - `pnpm test:e2e` — **3/3** Chromium Playwright E2E tests pass (`tests/e2e/coordinator.spec.ts`)
 - `pnpm agents:check` — **11/11** vendored upstream checksums matched; **3** runtime patches verified
 - `pnpm build` — **7/7** workspace builds pass
@@ -137,7 +159,7 @@ Target deadline: **11 January 2027 at 16:00 UTC / 21:30 IST**, subject to the of
 - [x] Open-source repository with Apache-2.0 license and upstream notices
 - [x] Cross-origin browser-agent demonstration
 - [ ] Public YouTube video under two minutes explaining the project
-- [ ] Measured user-testing evidence, if obtained
+- [ ] Measured user-testing evidence (see [VALIDATION.md](VALIDATION.md); slots remain `Pending field trial` until filled)
 
 ## Contributing and License
 

@@ -1,11 +1,32 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8787';
-export const VENUE_ID = import.meta.env.VITE_VENUE_ID || 'museum-demo';
+export const DEFAULT_VENUE_ID = import.meta.env.VITE_VENUE_ID || 'museum-demo';
+/** @deprecated Prefer explicit venueId arguments; kept for older imports/tests. */
+export const VENUE_ID = DEFAULT_VENUE_ID;
 
 export type PublicSnapshot = {
   venueId: string;
   revision: number;
   publishedAt: string;
-  facts: Array<{ id: string; property: string; value: unknown }>;
+  dataMode?: string;
+  facts: Array<{ id: string; property: string; value: unknown; state?: string; basis?: string }>;
+  visitOptions?: Array<{ id: string; label?: string; opensAt?: string; closesAt?: string }>;
+};
+
+export type StaffVenueSummary = {
+  venueId: string;
+  label: string;
+  role: string;
+  publisherId: string;
+  draftVersion: number | null;
+  currentRevision: number | null;
+};
+
+export type PublicationHistoryItem = {
+  revision: number;
+  publishedAt: string;
+  publishedBy: string;
+  changeSummary: string;
+  contentHash: string;
 };
 
 export type DraftResponse = {
@@ -14,9 +35,12 @@ export type DraftResponse = {
   currentPublishedRevision: number | null;
   document: {
     facts: Array<Record<string, unknown>>;
+    visitOptions?: Array<Record<string, unknown>>;
     [key: string]: unknown;
   };
 };
+
+export type TriStateBool = 'true' | 'false' | 'unknown';
 
 export type PublishResponse = {
   venueId: string;
@@ -52,14 +76,38 @@ export function buildAuthHeaders(
   };
 }
 
-export async function fetchPublicSnapshot(): Promise<PublicSnapshot> {
-  const response = await fetch(`${API_BASE}/api/v1/venues/${VENUE_ID}/snapshot`);
+export async function fetchPublicSnapshot(venueId: string = DEFAULT_VENUE_ID): Promise<PublicSnapshot> {
+  const response = await fetch(`${API_BASE}/api/v1/venues/${venueId}/snapshot`);
   if (!response.ok) throw new Error(await response.text());
   return (await response.json()) as PublicSnapshot;
 }
 
-export async function loadDraft(credential: AuthCredential): Promise<DraftResponse> {
-  const response = await fetch(`${API_BASE}/api/v1/admin/venues/${VENUE_ID}/draft`, {
+export async function fetchMyVenues(credential: AuthCredential): Promise<StaffVenueSummary[]> {
+  const response = await fetch(`${API_BASE}/api/v1/admin/me/venues`, {
+    headers: buildAuthHeaders(credential),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const body = (await response.json()) as { venues?: StaffVenueSummary[] };
+  return Array.isArray(body.venues) ? body.venues : [];
+}
+
+export async function fetchPublicationHistory(
+  credential: AuthCredential,
+  venueId: string,
+): Promise<PublicationHistoryItem[]> {
+  const response = await fetch(`${API_BASE}/api/v1/admin/venues/${venueId}/history`, {
+    headers: buildAuthHeaders(credential),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const body = (await response.json()) as { publications?: PublicationHistoryItem[] };
+  return Array.isArray(body.publications) ? body.publications : [];
+}
+
+export async function loadDraft(
+  credential: AuthCredential,
+  venueId: string = DEFAULT_VENUE_ID,
+): Promise<DraftResponse> {
+  const response = await fetch(`${API_BASE}/api/v1/admin/venues/${venueId}/draft`, {
     headers: buildAuthHeaders(credential),
   });
   if (!response.ok) throw new Error(await response.text());
@@ -70,8 +118,9 @@ export async function saveDraft(
   credential: AuthCredential,
   etag: string,
   document: DraftResponse['document'],
+  venueId: string = DEFAULT_VENUE_ID,
 ): Promise<DraftResponse> {
-  const response = await fetch(`${API_BASE}/api/v1/admin/venues/${VENUE_ID}/draft`, {
+  const response = await fetch(`${API_BASE}/api/v1/admin/venues/${venueId}/draft`, {
     method: 'PUT',
     headers: {
       ...buildAuthHeaders(credential),
@@ -93,8 +142,9 @@ export async function publishDraft(
     changeSummary: string;
     idempotencyKey: string;
   },
+  venueId: string = DEFAULT_VENUE_ID,
 ): Promise<PublishResponse> {
-  const response = await fetch(`${API_BASE}/api/v1/admin/venues/${VENUE_ID}/publish`, {
+  const response = await fetch(`${API_BASE}/api/v1/admin/venues/${venueId}/publish`, {
     method: 'POST',
     headers: {
       ...buildAuthHeaders(credential),
@@ -120,6 +170,24 @@ export function liftFactValue(snapshot: PublicSnapshot): 'operational' | 'unavai
 export function readFactNumber(snapshot: PublicSnapshot, factId: string): number | null {
   const fact = snapshot.facts.find((item) => item.id === factId);
   return typeof fact?.value === 'number' && Number.isFinite(fact.value) ? fact.value : null;
+}
+
+export function readTriStateBool(snapshot: PublicSnapshot, factId: string): TriStateBool {
+  const fact = snapshot.facts.find((item) => item.id === factId);
+  if (!fact || fact.state === 'unknown' || fact.value === null || fact.value === undefined) {
+    return 'unknown';
+  }
+  if (fact.value === true) return 'true';
+  if (fact.value === false) return 'false';
+  return 'unknown';
+}
+
+export function readOpeningHours(snapshot: PublicSnapshot): { opensAt: string; closesAt: string } {
+  const option = snapshot.visitOptions?.[0];
+  return {
+    opensAt: typeof option?.opensAt === 'string' ? option.opensAt : '09:00',
+    closesAt: typeof option?.closesAt === 'string' ? option.closesAt : '17:00',
+  };
 }
 
 export function setLiftStatus(
@@ -183,5 +251,62 @@ export function setDoorwayWidths(
       }
       return fact;
     }),
+  };
+}
+
+export function setToiletFacts(
+  document: DraftResponse['document'],
+  updates: { toiletPresent: TriStateBool; toiletGrabRails: TriStateBool },
+  now: Date = new Date(),
+): DraftResponse['document'] {
+  const observedAt = now.toISOString();
+  const validUntil = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  function applyTriState(fact: Record<string, unknown>, next: TriStateBool): Record<string, unknown> {
+    if (next === 'unknown') {
+      return {
+        ...fact,
+        value: null,
+        state: 'unknown',
+        observedAt: null,
+        validUntil: null,
+      };
+    }
+    return {
+      ...fact,
+      value: next === 'true',
+      state: 'known',
+      observedAt,
+      validUntil,
+    };
+  }
+
+  return {
+    ...document,
+    facts: document.facts.map((fact) => {
+      if (fact.id === 'f-toilet-present') return applyTriState(fact, updates.toiletPresent);
+      if (fact.id === 'f-toilet-grab') return applyTriState(fact, updates.toiletGrabRails);
+      return fact;
+    }),
+  };
+}
+
+export function setOpeningHours(
+  document: DraftResponse['document'],
+  hours: { opensAt: string; closesAt: string },
+): DraftResponse['document'] {
+  const opensAt = hours.opensAt.trim();
+  const closesAt = hours.closesAt.trim();
+  if (!/^\d{2}:\d{2}$/.test(opensAt) || !/^\d{2}:\d{2}$/.test(closesAt)) {
+    throw new Error('Opening hours must use HH:MM clock format.');
+  }
+  const options = Array.isArray(document.visitOptions) ? document.visitOptions : [];
+  return {
+    ...document,
+    visitOptions: options.map((option) => ({
+      ...option,
+      opensAt,
+      closesAt,
+    })),
   };
 }

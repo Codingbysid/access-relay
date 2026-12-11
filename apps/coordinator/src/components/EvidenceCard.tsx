@@ -113,6 +113,13 @@ export function EvidenceCard({
           </div>
           <div className="stop-header-right">
             <span className="rev-pill tabular-nums">Rev {evidence.snapshot.revision}</span>
+            <span
+              className={`data-mode-pill${
+                evidence.snapshot.dataMode === 'demo' ? ' data-mode-pill--demo' : ' data-mode-pill--reviewed'
+              }`}
+            >
+              {evidence.snapshot.dataMode === 'demo' ? 'Demo data' : 'Staff-reviewed'}
+            </span>
             <StatusBadge status={status} />
             <span className="chevron" aria-hidden="true">
               {open ? '▲' : '▼'}
@@ -145,7 +152,10 @@ export function EvidenceCard({
         <div id={panelId} className="evidence-body">
           <p className="meta-line">
             Published {evidence.snapshot.publishedAt} · Evaluated {evidence.fetchedAt} ·{' '}
-            {evidence.snapshot.dataMode === 'demo' ? 'Demo data' : 'Operator-reported'}
+            {evidence.snapshot.dataMode === 'demo' ? 'Demo data' : 'Staff-reviewed'}
+            {evidence.snapshot.facts.some((fact) => fact.basis === 'measured')
+              ? ' · Includes measured facts'
+              : ''}
           </p>
 
           {evidence.assessments.map((assessment) => {

@@ -67,7 +67,7 @@ Privacy guarantee: structured visitor requirements stay in the tab. Deterministi
 | [PRD.md](PRD.md) | Problem, audience, MVP, user journeys, acceptance criteria, validation, and demonstration plan |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Browser/server boundaries, agent protocol, data contracts, evaluation rules, persistence, security, and deployment |
 | [BACKEND_IMPLEMENTATION.md](BACKEND_IMPLEMENTATION.md) | Repository layout, API contracts, auth, transactions, inference limits, and verification |
-| [VALIDATION.md](VALIDATION.md) | Field-trial template for visitor/staff walkthroughs and measured-venue audits (`Pending field trial` until filled) |
+| [VALIDATION.md](VALIDATION.md) | Field evidence: 3 planner + 2 staff production walkthroughs (2026-12-11); demo data labeled; local tape audit still open |
 
 ## Local Development
 
@@ -159,7 +159,7 @@ Target deadline: **11 January 2027 at 16:00 UTC / 21:30 IST**, subject to the of
 - [x] Open-source repository with Apache-2.0 license and upstream notices
 - [x] Cross-origin browser-agent demonstration
 - [ ] Public YouTube video under two minutes explaining the project
-- [ ] Measured user-testing evidence (see [VALIDATION.md](VALIDATION.md); slots remain `Pending field trial` until filled)
+- [x] Production walkthrough evidence logged in [VALIDATION.md](VALIDATION.md) (builder-facilitated n=3 planner + n=2 staff; local tape audit still open)
 
 ## Contributing and License
 

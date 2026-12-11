@@ -16,6 +16,14 @@ export type PlannerStop = {
   address?: string;
   placeId?: string;
   officialWebsiteUrl?: string;
+  googleMapsUri?: string;
+  openingHours?: string[];
+  accessibilityOptions?: {
+    wheelchairAccessibleParking: boolean | null;
+    wheelchairAccessibleEntrance: boolean | null;
+    wheelchairAccessibleRestroom: boolean | null;
+    wheelchairAccessibleSeating: boolean | null;
+  } | null;
   /** When true, the user provided a website URL directly instead of using Places search. */
   useOfficialWebsite: boolean;
 };

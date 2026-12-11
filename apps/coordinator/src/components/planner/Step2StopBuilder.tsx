@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { PlaceResult } from '../../lib/places-api.js';
-import { searchPlaces } from '../../lib/places-api.js';
+import { getPlaceDetails, searchPlaces } from '../../lib/places-api.js';
 import type { PlannerStop } from '../../types.js';
 
 type Props = {
@@ -36,6 +36,7 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [websiteLabel, setWebsiteLabel] = useState('');
   const [websiteUrlError, setWebsiteUrlError] = useState<string | null>(null);
+  const [addingPlaceId, setAddingPlaceId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   async function handleSearch() {
@@ -60,16 +61,39 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
     setSearchState({ status: 'results', places: result.places, attribution: result.attribution });
   }
 
-  function addPlaceAsStop(place: PlaceResult) {
-    const stop: PlannerStop = {
-      id: `stop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      label: place.displayName ?? 'Unknown venue',
-      address: place.formattedAddress ?? undefined,
-      placeId: place.placeId,
-      officialWebsiteUrl: place.websiteUri ?? undefined,
-      useOfficialWebsite: false,
-    };
-    onStopsChange([...stops, stop]);
+  async function addPlaceAsStop(place: PlaceResult) {
+    if (isStopAdded(place.placeId) || addingPlaceId !== null) return;
+    setAddingPlaceId(place.placeId);
+    try {
+      const details = await getPlaceDetails(place.placeId);
+      const merged = details.ok ? details.place : place;
+      if (details.ok) {
+        setSearchState((prev) =>
+          prev.status === 'results'
+            ? {
+                ...prev,
+                places: prev.places.map((item) =>
+                  item.placeId === merged.placeId ? merged : item,
+                ),
+              }
+            : prev,
+        );
+      }
+      const stop: PlannerStop = {
+        id: `stop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        label: merged.displayName ?? place.displayName ?? 'Unknown venue',
+        address: merged.formattedAddress ?? place.formattedAddress ?? undefined,
+        placeId: merged.placeId,
+        officialWebsiteUrl: merged.websiteUri ?? undefined,
+        googleMapsUri: merged.googleMapsUri ?? undefined,
+        openingHours: merged.regularOpeningHours?.weekdayDescriptions,
+        accessibilityOptions: merged.accessibilityOptions,
+        useOfficialWebsite: false,
+      };
+      onStopsChange([...stops, stop]);
+    } finally {
+      setAddingPlaceId(null);
+    }
   }
 
   function addWebsiteStop() {
@@ -237,15 +261,19 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
                         <button
                           type="button"
                           className={added ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
-                          disabled={added || stops.length >= 8}
-                          onClick={() => addPlaceAsStop(place)}
+                          disabled={added || addingPlaceId !== null || stops.length >= 8}
+                          onClick={() => void addPlaceAsStop(place)}
                           aria-label={
                             added
                               ? `${place.displayName ?? 'Venue'} already added`
                               : `Add ${place.displayName ?? 'venue'} to itinerary`
                           }
                         >
-                          {added ? 'Added ✓' : '+ Add stop'}
+                          {addingPlaceId === place.placeId
+                            ? 'Adding…'
+                            : added
+                              ? 'Added ✓'
+                              : '+ Add stop'}
                         </button>
                       </li>
                     );

@@ -70,6 +70,8 @@ export async function buildServer(options: BuildServerOptions) {
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   });
 
   const allowedOrigins = new Set([

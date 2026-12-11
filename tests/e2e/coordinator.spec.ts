@@ -418,5 +418,19 @@ test.describe('AccessRelay Coordinator E2E', () => {
     const traceText = (await page.locator('#trace-log').textContent()) ?? '';
     expect(traceText).toContain('typed_evidence_captured');
     expect(traceText).not.toContain('Authorization');
+
+    // Protocol Inspector → evaluate_public_case simulator returns a stateless Assessment.
+    await page.getByRole('button', { name: /Protocol Inspector/i }).click();
+    const inspector = page.getByRole('dialog', { name: /Protocol Inspector/i });
+    await expect(inspector).toBeVisible();
+    await inspector.getByRole('tab', { name: /Simulate evaluate_public_case/i }).click();
+    await inspector.getByRole('button', { name: /Run evaluate_public_case/i }).click();
+    const result = inspector.locator('[data-testid="evaluate-public-case-result"]');
+    await expect(result).toBeVisible();
+    const assessmentJson = (await result.textContent()) ?? '';
+    expect(assessmentJson).toContain('"assessments"');
+    expect(assessmentJson).toMatch(/"status"\s*:\s*"(meets|conflicts|unknown)"/);
+    expect(assessmentJson).not.toContain('Quiet table near exit');
+    expect(assessmentJson).not.toContain('PrivatePlannerState');
   });
 });

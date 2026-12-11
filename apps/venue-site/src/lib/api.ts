@@ -190,13 +190,28 @@ export function readOpeningHours(snapshot: PublicSnapshot): { opensAt: string; c
   };
 }
 
+/** Demo judging uses a long window; live ops use a short reconfirm window. */
+export type LiftValidityWindow = 'demo_judging_30d' | 'live_operational_15m';
+
+export function liftValidUntilIso(window: LiftValidityWindow, now: Date = new Date()): string {
+  const ms =
+    window === 'demo_judging_30d' ? 30 * 24 * 60 * 60 * 1000 : 15 * 60 * 1000;
+  return new Date(now.getTime() + ms).toISOString();
+}
+
 export function setLiftStatus(
   document: DraftResponse['document'],
   status: 'operational' | 'unavailable',
   now: Date = new Date(),
+  options?: { validityWindow?: LiftValidityWindow; validUntil?: string },
 ): DraftResponse['document'] {
   const observedAt = now.toISOString();
-  const validUntil = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+  const validUntil =
+    options?.validUntil ??
+    liftValidUntilIso(options?.validityWindow ?? 'live_operational_15m', now);
+  if (Number.isNaN(Date.parse(validUntil))) {
+    throw new Error('Lift validUntil must be a valid ISO-8601 timestamp.');
+  }
   return {
     ...document,
     facts: document.facts.map((fact) =>

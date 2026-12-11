@@ -186,16 +186,18 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
           <button
             type="button"
             role="tab"
+            id="protocol-tab-simulate"
+            aria-controls="protocol-panel-simulate"
             aria-selected={tab === 'simulate'}
             className={tab === 'simulate' ? 'protocol-tab protocol-tab--active' : 'protocol-tab'}
             onClick={() => setTab('simulate')}
           >
-            Simulate external agent call
+            Simulate evaluate_public_case
           </button>
         </div>
 
         {tab === 'artifacts' ? (
-          <div className="protocol-panel" role="tabpanel">
+          <div className="protocol-panel" role="tabpanel" id="protocol-panel-artifacts">
             <section className="protocol-section">
               <h3>Origins &amp; artifacts</h3>
               <ul className="protocol-origin-list">
@@ -254,7 +256,7 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
             </section>
           </div>
         ) : (
-          <div className="protocol-panel" role="tabpanel">
+          <div className="protocol-panel" role="tabpanel" id="protocol-panel-simulate" aria-labelledby="protocol-tab-simulate">
             <section className="protocol-section">
               <h3>Hotel Concierge Agent → evaluate_public_case</h3>
               <p className="sidebar-lede">
@@ -266,8 +268,13 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
                 Simulated caller: <code>https://hotel-concierge.example</code> invoking AccessRelay
                 coordinator action <code>evaluate_public_case</code>.
               </p>
-              <button type="button" className="btn-primary" onClick={runExternalAgentSimulation}>
-                Run sample external agent call
+              <button
+                type="button"
+                className="btn-primary"
+                aria-label="Run evaluate_public_case simulator"
+                onClick={runExternalAgentSimulation}
+              >
+                Run evaluate_public_case
               </button>
               {simError ? (
                 <p className="inline-error" role="alert">
@@ -296,10 +303,12 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
               </pre>
             </section>
 
-            <section className="protocol-section">
+            <section className="protocol-section" aria-live="polite">
               <h3>Returned Assessment JSON</h3>
               {assessments ? (
-                <pre>{JSON.stringify({ assessments }, null, 2)}</pre>
+                <pre data-testid="evaluate-public-case-result">
+                  {JSON.stringify({ assessments }, null, 2)}
+                </pre>
               ) : (
                 <p className="sidebar-lede">Run the simulator to render structured assessments.</p>
               )}

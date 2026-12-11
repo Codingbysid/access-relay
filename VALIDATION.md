@@ -81,7 +81,7 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 
 | # | File | What it shows for the audit |
 | --- | --- | --- |
-| 01 | [`01-entrance-clear-width-tape.jpeg`](docs/validation/photos/01-entrance-clear-width-tape.jpeg) | Yellow tape across a **single-leaf** black-framed entrance held open; clear opening reading **~85 cm** (±1 cm from photo legibility). **Raised threshold / small step-up** from exterior paving into tiled interior — that leaf is **not** step-free. |
+| 01 | [`01-entrance-clear-width-tape.jpeg`](docs/validation/photos/01-entrance-clear-width-tape.jpeg) | Yellow tape across a **single-leaf** black-framed entrance held open; illustrated clear opening **~85 cm**. **Caution:** Gemini tape digits can look garbled — prefer a real phone photo for Devpost hero use. **Raised threshold / small step-up** — that leaf is **not** step-free. |
 | 02 | [`02-accessible-toilet-grab-rails.jpeg`](docs/validation/photos/02-accessible-toilet-grab-rails.jpeg) | Door marked **ACCESSIBLE TOILET** (ISA). Room shows toilet **present**, wall + fold-down **grab rails** installed, basin, lever handle. **Toilet-door clear width not taped** → remains **unknown**. |
 | 03 | [`03-planner-walkthrough-scene.jpeg`](docs/validation/photos/03-planner-walkthrough-scene.jpeg) | Planner walkthrough illustration (wheelchair user + companion at laptop). **Not a venue fact source.** |
 | 04 | [`04-opening-hours-signage.jpeg`](docs/validation/photos/04-opening-hours-signage.jpeg) | Glass-door hours: **Mon–Fri 08:00–18:00**, **Sat 09:00–17:00**, **Sun 10:00–16:00**. Marketing line: “Step-free access & accessible facilities inside” — treated as **claim text**, not proof. |

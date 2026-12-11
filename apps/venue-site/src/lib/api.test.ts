@@ -35,9 +35,13 @@ describe('venue-site api helpers', () => {
     const unavailable = setLiftStatus(doc, 'unavailable', now);
     expect(unavailable.facts[0]?.value).toBe('unavailable');
     expect(unavailable.facts[0]?.observedAt).toBe('2026-12-09T12:00:00.000Z');
+    expect(unavailable.facts[0]?.validUntil).toBe('2026-12-09T12:15:00.000Z');
 
-    const operational = setLiftStatus(unavailable, 'operational', now);
+    const operational = setLiftStatus(unavailable, 'operational', now, {
+      validityWindow: 'demo_judging_30d',
+    });
     expect(operational.facts[0]?.value).toBe('operational');
+    expect(operational.facts[0]?.validUntil).toBe('2027-01-08T12:00:00.000Z');
 
     const widened = setDoorwayWidths(operational, { mainWidthCm: 95, sideWidthCm: 105 }, now);
     expect(widened.facts[1]?.value).toBe(95);

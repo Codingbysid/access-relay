@@ -18,6 +18,7 @@ import {
   setOpeningHours,
   setToiletFacts,
   type AuthCredential,
+  type LiftValidityWindow,
   type PublicationHistoryItem,
   type PublicSnapshot,
   type PublishResponse,
@@ -43,6 +44,8 @@ export function App() {
   const [history, setHistory] = useState<PublicationHistoryItem[]>([]);
   const [snapshot, setSnapshot] = useState<PublicSnapshot | null>(null);
   const [liftStatus, setLiftStatusState] = useState<'operational' | 'unavailable'>('operational');
+  const [liftValidityWindow, setLiftValidityWindow] =
+    useState<LiftValidityWindow>('demo_judging_30d');
   const [mainWidthCm, setMainWidthCm] = useState<string>('90');
   const [sideWidthCm, setSideWidthCm] = useState<string>('100');
   const [toiletPresent, setToiletPresent] = useState<TriStateBool>('true');
@@ -212,7 +215,11 @@ export function App() {
     try {
       setStatus('Loading draft…');
       const draft = await loadDraft(credential, venueId);
-      let documentBody = setLiftStatus(draft.document, liftStatus);
+      const liftWindow: LiftValidityWindow =
+        snapshot?.dataMode === 'demo' ? liftValidityWindow : 'live_operational_15m';
+      let documentBody = setLiftStatus(draft.document, liftStatus, new Date(), {
+        validityWindow: liftWindow,
+      });
       documentBody = setDoorwayWidths(documentBody, {
         mainWidthCm: mainVal,
         sideWidthCm: sideVal,
@@ -448,6 +455,33 @@ export function App() {
                     </div>
                   </label>
                 </div>
+
+                {snapshot?.dataMode === 'demo' && liftFactValue(snapshot) !== 'missing' ? (
+                  <div className="width-box" style={{ marginTop: '1rem', maxWidth: '100%' }}>
+                    <label htmlFor="lift-validity-window" className="field-label">
+                      Lift validity window <span className="muted-tag">Demo dataMode only</span>
+                    </label>
+                    <select
+                      id="lift-validity-window"
+                      value={liftValidityWindow}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setLiftValidityWindow(event.target.value as LiftValidityWindow)
+                      }
+                    >
+                      <option value="demo_judging_30d">
+                        Demo judging window (30 days) — keeps f-lift-main fresh for judges
+                      </option>
+                      <option value="live_operational_15m">
+                        Live operational check (15 minutes) — short reconfirm window
+                      </option>
+                    </select>
+                    <p className="field-hint">
+                      Written into the next published revision&apos;s <code>validUntil</code> only.
+                      Does not rewrite past immutable snapshots or change the access-engine.
+                    </p>
+                  </div>
+                ) : null}
               </fieldset>
 
               <fieldset className="editor-section">

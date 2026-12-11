@@ -71,4 +71,29 @@ if (missing) {
 }
 
 console.log('Built site artifacts are present.');
-console.log('Live partner checks against public HTTPS origins are not run in this local milestone.');
+
+const originsMeta = JSON.parse(await readFile(join(root, 'sites/origins.json'), 'utf8'));
+const isHttpsProd =
+  typeof originsMeta.coordinator === 'string' && originsMeta.coordinator.startsWith('https://');
+if (isHttpsProd) {
+  const prodFiles = [
+    'sites/museum/agent-manifest.json',
+    'sites/museum/museum_access.network.json',
+    'sites/cafes/agent-manifest.json',
+    'sites/cafes/cafe_access.network.json',
+    'sites/coordinator/agent-manifest.json',
+    'sites/coordinator/accessrelay_planner.network.json',
+  ];
+  const forbidden = /(127\.0\.0\.1|localhost|localtest\.me|\.example\b)/i;
+  for (const rel of prodFiles) {
+    const content = await readFile(join(root, rel), 'utf8');
+    const match = forbidden.exec(content);
+    if (match) {
+      console.error(`Production HTTPS build check failed: ${rel} contains "${match[0]}".`);
+      process.exit(1);
+    }
+  }
+  console.log('HTTPS production manifests and network files are free of local/example hosts.');
+} else {
+  console.log('Live partner checks against public HTTPS origins are not run in this local milestone.');
+}

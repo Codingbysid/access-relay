@@ -268,6 +268,24 @@ export function App() {
     }
   }
 
+  function handleCafeChange(nextCafeId: CafeBranchId) {
+    setSelectedCafeId(nextCafeId);
+    const hasStaleCafe = evidence.some(
+      (item) => item.stopId === 'stop-cafe' && item.venueId !== nextCafeId,
+    );
+    if (hasStaleCafe) {
+      setEvidence((prev) =>
+        prev.filter((item) => !(item.stopId === 'stop-cafe' && item.venueId !== nextCafeId)),
+      );
+      setPreviousEvidence((prev) =>
+        prev.filter((item) => !(item.stopId === 'stop-cafe' && item.venueId !== nextCafeId)),
+      );
+      setStatusMessage(
+        `Switched café branch to ${nextCafeId}. Click Refresh venue info or Plan outing to load this branch.`,
+      );
+    }
+  }
+
   function cancelActiveRun() {
     activeLoad.current?.cancel();
     fundedAbort.current?.abort();
@@ -440,15 +458,22 @@ export function App() {
             </label>
             <div className="consent-actions">
               <button
+                type="button"
+                className="btn-ghost"
+                onClick={cancelActiveRun}
+              >
+                Cancel entire run
+              </button>
+              <button
                 ref={denyButtonRef}
                 type="button"
                 className="btn-secondary"
                 onClick={() => resolveConsent(false)}
               >
-                Deny
+                Deny this origin
               </button>
               <button type="button" className="btn-primary" onClick={() => resolveConsent(true)}>
-                Allow &amp; fetch facts
+                Approve contact
               </button>
             </div>
           </section>
@@ -465,7 +490,7 @@ export function App() {
               draftError={draftError}
               selectedCafeId={selectedCafeId}
               busy={busy}
-              onCafeChange={setSelectedCafeId}
+              onCafeChange={handleCafeChange}
               onDraftsChange={setDrafts}
               onVisitChange={setVisit}
             />
@@ -532,8 +557,12 @@ export function App() {
 
             <ol className="itinerary">
               {stops.map((stop, index) => {
-                const loaded = evidence.find((item) => item.stopId === stop.stopId);
-                const stopQuestions = draftedQuestions.filter((q) => q.stopId === stop.stopId);
+                const loaded = evidence.find(
+                  (item) => item.stopId === stop.stopId && item.venueId === stop.venueId,
+                );
+                const stopQuestions = draftedQuestions.filter(
+                  (q) => q.stopId === stop.stopId && q.venueId === stop.venueId,
+                );
                 return (
                   <li key={stop.stopId} className="itinerary-item">
                     {loaded ? (
@@ -542,7 +571,9 @@ export function App() {
                         eyebrow={index === 0 ? 'Stop 1 · Culture' : 'Stop 2 · Café'}
                         originLabel={stop.destinationOrigin}
                         evidence={loaded}
-                        comparison={comparisons.find((entry) => entry.stopId === stop.stopId)}
+                        comparison={comparisons.find(
+                          (entry) => entry.stopId === stop.stopId && entry.venueId === stop.venueId,
+                        )}
                         questions={stopQuestions}
                       />
                     ) : (
@@ -559,6 +590,9 @@ export function App() {
                               <span className="stop-name">{stop.label}</span>
                               <span className="stop-sub">
                                 {stop.venueId} · {stop.destinationOrigin}
+                              </span>
+                              <span className="stop-sub">
+                                Click Refresh venue info or Plan outing to load this branch.
                               </span>
                             </div>
                           </div>

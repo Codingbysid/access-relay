@@ -58,6 +58,33 @@ type Props = {
   questions: DraftConfirmationQuestion[];
 };
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback.
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export function EvidenceCard({
   stopNumber,
   eyebrow,
@@ -68,6 +95,7 @@ export function EvidenceCard({
 }: Props) {
   const [open, setOpen] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyAnnouncement, setCopyAnnouncement] = useState<string>('');
   const panelId = useId();
   const status = overallStatus(evidence.assessments);
   const changed = Boolean(
@@ -80,12 +108,16 @@ export function EvidenceCard({
   const recommendedId = alternatives[0]?.visitOptionId;
 
   async function copyQuestion(id: string, text: string) {
-    try {
-      await navigator.clipboard?.writeText(text);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
-    } catch {
-      // Clipboard may be restricted in non-HTTPS or headless contexts.
+      setCopyAnnouncement('Question copied to clipboard.');
+      setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+        setCopyAnnouncement('');
+      }, 2000);
+    } else {
+      setCopyAnnouncement('Unable to copy automatically; please select and copy the text.');
     }
   }
 
@@ -246,6 +278,9 @@ export function EvidenceCard({
               </button>
             </div>
           ))}
+          <span className="sr-only" role="status" aria-live="polite">
+            {copyAnnouncement}
+          </span>
         </div>
       ) : null}
     </article>

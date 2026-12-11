@@ -265,7 +265,7 @@ test.describe('AccessRelay Coordinator E2E', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(museumOrigin);
 
-    const denyButton = dialog.getByRole('button', { name: 'Deny' });
+    const denyButton = dialog.getByRole('button', { name: 'Deny this origin' });
     await expect(denyButton).toBeFocused();
 
     // Escape denies stop 1; second prompt opens for stop 2, Escape denies stop 2 as well.
@@ -277,6 +277,15 @@ test.describe('AccessRelay Coordinator E2E', () => {
     await expect(page.getByText('No origins approved. Zero peer contact.')).toBeVisible();
     expect(peerRequests).toEqual([]);
     await expect(loadButton).toBeFocused();
+
+    // Re-open consent modal and cancel the entire multi-stop run in one click (no Stop 2 prompt).
+    await loadButton.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(museumOrigin);
+    await dialog.getByRole('button', { name: 'Cancel entire run' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText(/cancelled|Cancellation requested/i)).toBeVisible();
+    expect(peerRequests).toEqual([]);
   });
 
   test('loads cross-origin bridge snapshot, shows human-readable evidence, and re-evaluates locally', async ({
@@ -324,23 +333,65 @@ test.describe('AccessRelay Coordinator E2E', () => {
       return route.abort();
     });
 
-    await page.route(`${cafeOrigin}/**`, (route) => route.abort());
+    const cafeSnapshot = { ...snapshot, venueId: 'cafe-riverside' };
+    const cafeBridgeHtml = buildMockBridgeHtml(cafeSnapshot);
+    await page.route(`${cafeOrigin}/**`, async (route) => {
+      const url = new URL(route.request().url());
+      const corsHeaders = { 'Access-Control-Allow-Origin': '*' };
+      if (url.pathname === '/agent-manifest.json') {
+        return route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            brand: 'Cafes',
+            networks: [{ name: 'cafe_access', hocon: './cafe_access.network.json' }],
+            actions: { bridge: '/bridge/action-bridge.html' },
+          }),
+        });
+      }
+      if (url.pathname === '/cafe_access.network.json') {
+        return route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: 'application/json',
+          body: JSON.stringify({ name: 'cafe_access' }),
+        });
+      }
+      if (url.pathname === '/bridge/action-bridge.html') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: cafeBridgeHtml,
+        });
+      }
+      return route.abort();
+    });
 
     await page.getByRole('button', { name: /Plan outing/i }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText(museumOrigin);
-    await dialog.getByRole('button', { name: /Allow/i }).click();
+    await dialog.getByRole('button', { name: 'Approve contact' }).click();
 
     await expect(dialog).toContainText(cafeOrigin);
-    await dialog.getByRole('button', { name: 'Deny' }).click();
+    await dialog.getByRole('button', { name: 'Approve contact' }).click();
     await expect(dialog).toHaveCount(0);
 
+    await expect(page.locator('.evidence-card')).toHaveCount(2);
     const evidenceCard = page.locator('.evidence-card').first();
     await expect(evidenceCard).toBeVisible();
     await expect(evidenceCard).toContainText('Supported by published facts');
     await expect(evidenceCard).toContainText('Meets stated requirements');
     await expect(evidenceCard).not.toContainText('WIDTH_BELOW_REQUIREMENT');
+
+    // Enabling Additional needs locally adds a Drafted confirmation question card, and Copy question works.
+    await page.getByLabel('Additional needs').fill('Quiet table near exit');
+    await expect(evidenceCard).toContainText('Needs confirmation');
+    const copyButton = evidenceCard.getByRole('button', { name: /Copy question/i }).first();
+    await expect(copyButton).toBeVisible();
+    await copyButton.click();
+    await expect(evidenceCard.getByRole('button', { name: /Copied ✓/i }).first()).toBeVisible();
 
     const requestsAfterLoad = museumRequests;
     expect(requestsAfterLoad).toBe(3);
@@ -355,6 +406,13 @@ test.describe('AccessRelay Coordinator E2E', () => {
     await expect(evidenceCard).toContainText('Clear width is below your required minimum');
     await expect(evidenceCard).toContainText('Conflicts with a requirement');
     expect(museumRequests).toBe(requestsAfterLoad);
+
+    // Switching café branch clears the stale Riverside Café card and shows the Market Café placeholder.
+    await page.getByLabel('2 · Café branch').selectOption('cafe-market');
+    await expect(page.locator('.evidence-card')).toHaveCount(1);
+    await expect(page.locator('.itinerary')).not.toContainText('cafe-riverside');
+    await expect(page.locator('.itinerary')).toContainText('Market Café');
+    await expect(page.locator('.itinerary')).toContainText('Not loaded yet');
 
     await page.locator('.activity-drawer summary').click();
     const traceText = (await page.locator('#trace-log').textContent()) ?? '';

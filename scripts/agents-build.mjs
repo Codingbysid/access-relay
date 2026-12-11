@@ -64,6 +64,7 @@ async function main() {
         destHoconPath: path.join(dest, site.hocon),
       });
     } else {
+      await rewriteVenueByokRouter(path.join(dest, 'agent-manifest.json'));
       await cp(path.join(root, site.networkDir, site.hocon), path.join(dest, site.hocon));
     }
     await writeFile(
@@ -233,13 +234,31 @@ export class RemoteRegistry {
   await writeFile(remotePath, patched);
 }
 
+function defaultByokRouterUrl() {
+  if (process.env.PUBLIC_BYOK_ROUTER_URL?.trim()) {
+    return process.env.PUBLIC_BYOK_ROUTER_URL.trim();
+  }
+  return ORIGINS.coordinator.startsWith('https://')
+    ? 'https://openrouter.ai/api/v1'
+    : 'http://127.0.0.1:8790/v1';
+}
+
+async function rewriteVenueByokRouter(manifestPath) {
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  manifest.llm_router = {
+    ...(manifest.llm_router || {}),
+    byok_router: defaultByokRouterUrl(),
+  };
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
 /** AccessRelay: 90s composition deadline must not tick while consent modal is open. */
 /** Point the planner at the Fastify funded gateway (no local :8790 BYOK proxy required). */
 async function rewriteCoordinatorLlmRouter(manifestPath) {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const fundedBase = `${API_BASE.replace(/\/$/, '')}/api/v1/inference/v1`;
   // build_network requires byok_router ≠ base_url when publisher_funded is true.
-  const byokBase = process.env.PUBLIC_BYOK_ROUTER_URL || 'http://127.0.0.1:8790/v1';
+  const byokBase = defaultByokRouterUrl();
   manifest.llm_router = {
     ...(manifest.llm_router || {}),
     base_url: fundedBase,

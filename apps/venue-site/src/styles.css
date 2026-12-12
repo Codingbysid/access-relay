@@ -11,7 +11,7 @@
   /* Text */
   --text-primary: #102421;
   --text-secondary: #4a5e5a;
-  --text-muted: #667a76;
+  --text-muted: #485c58;
 
   /* Brand (Deep Forest Teal) */
   --brand-primary: #0f5c52;
@@ -881,4 +881,33 @@ textarea {
 .history-timeline p {
   margin: 0.25rem 0 0;
   font-size: 0.86rem;
+}
+
+/* WCAG 2.2: target sizes (AA ≥ 24px; navigation and actions ≥ 44px) and chat-widget contrast. */
+:root {
+  --ns-muted: #595959;
+}
+
+.back-link,
+.nav-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.skip-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+a.btn-primary,
+a.btn-secondary,
+a.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
 }

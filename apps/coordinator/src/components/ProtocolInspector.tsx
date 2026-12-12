@@ -3,9 +3,11 @@ import { evaluate } from '@accessrelay/access-engine';
 import type { AccessSnapshot, Assessment, RequirementProfile } from '@accessrelay/contracts';
 import { ActionBridgeClient } from '../lib/action-bridge.js';
 import { CAFES_ORIGIN, MUSEUM_ORIGIN } from '../lib/config.js';
+import type { AgentExecutionTrace } from '../lib/agent-trace.js';
 import type { StopEvidence } from '../types.js';
+import { AgentTracePanel } from './AgentTracePanel.js';
 
-type TabId = 'artifacts' | 'simulate';
+type TabId = 'artifacts' | 'simulate' | 'trace';
 
 type OriginArtifacts = {
   id: string;
@@ -16,24 +18,31 @@ type OriginArtifacts = {
   bridge: string;
 };
 
-const SAMPLE_EXTERNAL_PROFILE: RequirementProfile = {
-  schemaVersion: '1.0',
-  requirements: [
-    { id: 'ext-step', kind: 'step_free', required: true },
-    { id: 'ext-width', kind: 'min_clear_width_cm', value: 85, required: true },
-    { id: 'ext-toilet', kind: 'toilet_feature', feature: 'present', required: true },
-  ],
-  visit: {
-    startsAt: '2026-12-10T10:30:00.000Z',
-    endsAt: '2026-12-10T12:00:00.000Z',
-    timeZone: 'UTC',
-  },
-};
+const SAMPLE_VISIT_MINUTES = 90;
+
+/** Public sample case anchored to the live clock, never a frozen date. */
+export function buildSampleExternalProfile(now: Date = new Date()): RequirementProfile {
+  return {
+    schemaVersion: '1.0',
+    requirements: [
+      { id: 'ext-step', kind: 'step_free', required: true },
+      { id: 'ext-width', kind: 'min_clear_width_cm', value: 85, required: true },
+      { id: 'ext-toilet', kind: 'toilet_feature', feature: 'present', required: true },
+    ],
+    visit: {
+      startsAt: now.toISOString(),
+      endsAt: new Date(now.getTime() + SAMPLE_VISIT_MINUTES * 60_000).toISOString(),
+      timeZone: 'UTC',
+    },
+  };
+}
 
 type Props = {
   open: boolean;
   onClose: () => void;
   evidence: StopEvidence[];
+  /** Agent Execution Traces captured by the planner or peer run. */
+  traces?: AgentExecutionTrace[];
 };
 
 async function sha256Hex(text: string): Promise<string> {
@@ -47,7 +56,7 @@ function coordinatorOrigin(): string {
   return window.location.origin;
 }
 
-export function ProtocolInspector({ open, onClose, evidence }: Props) {
+export function ProtocolInspector({ open, onClose, evidence, traces = [] }: Props) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
@@ -58,6 +67,7 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
   const [simError, setSimError] = useState<string | null>(null);
   const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [bridgeBusy, setBridgeBusy] = useState(false);
+  const [simulation, setSimulation] = useState<{ profile: RequirementProfile; evaluationTime: string } | null>(null);
 
   const origins = useMemo<OriginArtifacts[]>(
     () => [
@@ -88,6 +98,16 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
     ],
     [],
   );
+
+  // Return focus to whatever opened the dialog (WCAG 2.4.3). Declared before the focus-trap effect
+  // so the opener is captured before focus moves into the dialog.
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      if (opener && opener.isConnected) opener.focus();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -148,7 +168,10 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
     }
     // Local in-process path for quick review — not proof of bridge wiring.
     const snapshot = museum.snapshot as AccessSnapshot;
-    const result = evaluate(SAMPLE_EXTERNAL_PROFILE, snapshot, SAMPLE_EXTERNAL_PROFILE.visit.startsAt);
+    const evaluationTime = new Date().toISOString();
+    const profile = buildSampleExternalProfile(new Date(evaluationTime));
+    setSimulation({ profile, evaluationTime });
+    const result = evaluate(profile, snapshot, evaluationTime);
     setAssessments(result);
   }
 
@@ -161,6 +184,9 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
       return;
     }
     setBridgeBusy(true);
+    const evaluationTime = new Date().toISOString();
+    const profile = buildSampleExternalProfile(new Date(evaluationTime));
+    setSimulation({ profile, evaluationTime });
     const bridgeUrl = `${coordinatorOrigin()}/bridge/action-bridge.html`;
     const client = new ActionBridgeClient(bridgeUrl, 'AccessRelay Coordinator');
     try {
@@ -168,9 +194,9 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
       const raw = (await client.request('execute', {
         name: 'evaluate_public_case',
         args: {
-          profileJson: JSON.stringify(SAMPLE_EXTERNAL_PROFILE),
+          profileJson: JSON.stringify(profile),
           snapshotJson: JSON.stringify(museum.snapshot),
-          evaluationTime: SAMPLE_EXTERNAL_PROFILE.visit.startsAt,
+          evaluationTime,
         },
         requestId: `inspector-bridge-${Date.now().toString(36)}`,
       })) as { assessments?: Assessment[] };
@@ -232,9 +258,32 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
           >
             Simulate evaluate_public_case
           </button>
+          <button
+            type="button"
+            role="tab"
+            id="protocol-tab-trace"
+            aria-controls="protocol-panel-trace"
+            aria-selected={tab === 'trace'}
+            className={tab === 'trace' ? 'protocol-tab protocol-tab--active' : 'protocol-tab'}
+            onClick={() => setTab('trace')}
+          >
+            Agent execution trace
+          </button>
         </div>
 
-        {tab === 'artifacts' ? (
+        {tab === 'trace' ? (
+          <div className="protocol-panel" role="tabpanel" id="protocol-panel-trace" aria-labelledby="protocol-tab-trace">
+            <section className="protocol-section">
+              <h3>Agent execution trace</h3>
+              <p className="sidebar-lede">
+                Agent nodes entered, tool and action invocations, partner bridge receipts and the raw
+                evidence captured by the browser before any model summary. A path labelled
+                &ldquo;fallback&rdquo; means no agent graph produced that evidence.
+              </p>
+              <AgentTracePanel traces={traces} headingLevel={4} />
+            </section>
+          </div>
+        ) : tab === 'artifacts' ? (
           <div className="protocol-panel" role="tabpanel" id="protocol-panel-artifacts">
             <section className="protocol-section">
               <h3>Origins &amp; artifacts</h3>
@@ -344,7 +393,8 @@ export function ProtocolInspector({ open, onClose, evidence }: Props) {
                   {
                     action: 'evaluate_public_case',
                     caller: 'Hotel Concierge Agent (simulated)',
-                    profile: SAMPLE_EXTERNAL_PROFILE,
+                    profile: simulation?.profile ?? buildSampleExternalProfile(),
+                    evaluationTime: simulation?.evaluationTime ?? 'set to the live clock when you run it',
                     snapshotVenueId:
                       evidence.find((item) => item.venueId === 'museum-demo')?.venueId ??
                       evidence[0]?.venueId ??

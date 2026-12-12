@@ -433,3 +433,121 @@ describe('caveats', () => {
     expect(missingCaveats.length).toBe(1);
   });
 });
+
+// ── Strict wording: the four live IME sentences must never produce `meets` ─────
+
+describe('overstated website wording', () => {
+  const IME = {
+    galleries: 'all galleries are wheelchair accessible',
+    lift: 'All floors are accessible via lift and all galleries are wheelchair accessible',
+    restrooms: 'All restrooms are suited for children with additional needs',
+    parking: 'designated parking for parents of children with additional needs',
+  } as const;
+
+  const imeClaims: EvidenceClaim[] = [
+    baseClaim({ property: 'step_free_entrance', supportingQuote: IME.galleries }),
+    baseClaim({ property: 'lift_state', supportingQuote: IME.lift }),
+    baseClaim({ property: 'accessible_toilet', supportingQuote: IME.restrooms }),
+    baseClaim({ property: 'accessible_parking', supportingQuote: IME.parking }),
+  ];
+
+  const imeProfile = profile([
+    { id: 'req-step', kind: 'step_free', required: true },
+    { id: 'req-wc', kind: 'toilet_feature', feature: 'present', required: true },
+    { id: 'req-lift', kind: 'unassessed', text: 'Lift access', facility: 'lift', required: true },
+    { id: 'req-park', kind: 'unassessed', text: 'Accessible parking', facility: 'parking', required: true },
+  ]);
+
+  it('keeps every IME requirement unknown (never meets)', () => {
+    const result = evaluateEvidence(record(imeClaims), imeProfile, EVAL_TIME);
+    expect(result.status).toBe('unknown');
+    for (const check of result.checks) {
+      expect(check.status).toBe('unknown');
+      expect(check.reasonCode).toBe('CLAIM_NOT_SPECIFIC');
+    }
+    expect(result.caveats.join(' ')).toMatch(/too general/i);
+  });
+
+  it.each([
+    ['step_free_entrance', IME.galleries, { id: 'r', kind: 'step_free' as const, required: true }],
+    ['accessible_toilet', IME.restrooms, { id: 'r', kind: 'toilet_feature' as const, feature: 'present' as const, required: true }],
+    ['accessible_parking', IME.parking, { id: 'r', kind: 'unassessed' as const, text: 'Accessible parking', facility: 'parking' as const, required: true }],
+    ['lift_state', IME.lift, { id: 'r', kind: 'unassessed' as const, text: 'Lift access', facility: 'lift' as const, required: true }],
+  ] as const)('%s is not confirmed by "%s"', (property, quote, requirement) => {
+    const result = evaluateEvidence(
+      record([baseClaim({ property, supportingQuote: quote })]),
+      profile([requirement]),
+      EVAL_TIME,
+    );
+    expect(result.checks[0]?.status).toBe('unknown');
+  });
+
+  it('accepts explicit entrance, wheelchair toilet and wheelchair parking wording', () => {
+    const result = evaluateEvidence(
+      record([
+        baseClaim({ property: 'step_free_entrance', supportingQuote: 'The main entrance is step-free.' }),
+        baseClaim({ property: 'accessible_toilet', supportingQuote: 'A wheelchair accessible toilet is on the ground floor.' }),
+        baseClaim({ property: 'accessible_parking', supportingQuote: 'Blue Badge parking is available at the front.' }),
+      ]),
+      profile([
+        { id: 'req-step', kind: 'step_free', required: true },
+        { id: 'req-wc', kind: 'toilet_feature', feature: 'present', required: true },
+        { id: 'req-park', kind: 'unassessed', text: 'Accessible parking', facility: 'parking', required: true },
+      ]),
+      EVAL_TIME,
+    );
+    expect(result.status).toBe('meets');
+  });
+
+  it('only confirms lift operation from a dated operating status', () => {
+    const undated = evaluateEvidence(
+      record([
+        baseClaim({
+          property: 'lift_state',
+          supportingQuote: 'The lift is working today.',
+          observedOrPublishedAt: null,
+        }),
+      ]),
+      profile([{ id: 'req-lift', kind: 'unassessed', text: 'Lift access', facility: 'lift', required: true }]),
+      EVAL_TIME,
+    );
+    expect(undated.checks[0]).toMatchObject({ status: 'unknown', reasonCode: 'CLAIM_NOT_SPECIFIC' });
+
+    const dated = evaluateEvidence(
+      record([
+        baseClaim({
+          property: 'lift_state',
+          supportingQuote: 'The lift is working today.',
+          observedOrPublishedAt: '2026-12-08T08:00:00.000Z',
+        }),
+      ]),
+      profile([{ id: 'req-lift', kind: 'unassessed', text: 'Lift access', facility: 'lift', required: true }]),
+      EVAL_TIME,
+    );
+    expect(dated.checks[0]).toMatchObject({ status: 'meets', reasonCode: 'SUPPORTED' });
+  });
+
+  it('notes that a lift exists without confirming it works', () => {
+    const result = evaluateEvidence(
+      record([baseClaim({ property: 'lift_present', supportingQuote: IME.lift })]),
+      profile([{ id: 'req-lift', kind: 'unassessed', text: 'Lift access', facility: 'lift', required: true }]),
+      EVAL_TIME,
+    );
+    expect(result.checks[0]?.status).toBe('unknown');
+    expect(result.caveats.join(' ')).toMatch(/operating on your visit day/i);
+  });
+
+  it('never keyword-matches free-text notes against lift, parking or ramp evidence', () => {
+    const result = evaluateEvidence(
+      record([
+        baseClaim({ property: 'lift_state', supportingQuote: 'The lift is working today.', observedOrPublishedAt: '2026-12-08T08:00:00.000Z' }),
+        baseClaim({ property: 'accessible_parking', supportingQuote: 'Blue Badge parking is available.' }),
+      ]),
+      profile([
+        { id: 'note-1', kind: 'unassessed', text: 'I need a lift and parking close to the door', required: true },
+      ]),
+      EVAL_TIME,
+    );
+    expect(result.checks[0]).toMatchObject({ status: 'unknown', reasonCode: 'UNSUPPORTED_REQUIREMENT' });
+  });
+});

@@ -11,7 +11,7 @@
   /* Text */
   --text-primary: #102421;
   --text-secondary: #4a5e5a;
-  --text-muted: #667a76;
+  --text-muted: #485c58;
 
   /* Brand (Deep Forest Teal) */
   --brand-primary: #0f5c52;
@@ -2344,4 +2344,279 @@ textarea {
 
 .email-draft-actions a.btn-secondary {
   text-decoration: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   WCAG 2.2 pass (Sprint 2)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* The vendored chat widget falls back to #888/#999 muted text; give it AA contrast on white. */
+:root {
+  --ns-muted: #595959;
+}
+
+/* Required / Preference / I don't know pills (the real radio is visually hidden). */
+.need-level-option:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.need-level-option--selected:hover {
+  background: #0b4740;
+  border-color: #0b4740;
+  color: #ffffff;
+}
+
+.need-level-option:has(input:focus-visible) {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+@supports not selector(:has(*)) {
+  .need-level-option:focus-within {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+    box-shadow: var(--focus-ring);
+  }
+}
+
+/* Links and anchors used as buttons: at least 24px everywhere, 44px for primary actions. */
+a.btn-primary,
+a.btn-secondary,
+a.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.source-link,
+.search-result-website,
+.added-stop-website,
+.research-sources a,
+.search-attribution a,
+.stop-sub a,
+.field-hint a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
+  overflow-wrap: anywhere;
+}
+
+.skip-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.consent-checkbox {
+  align-items: center;
+  padding: 0.25rem 0;
+}
+
+.consent-checkbox input[type='checkbox'] {
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
+.planner-step-btn {
+  min-height: 44px;
+}
+
+/* Reflow at 320px: nothing may force horizontal scrolling. */
+.step-panel,
+.step-panel__content,
+.card,
+.email-draft-card,
+.research-stop-item,
+.added-stop-item,
+.need-row,
+.saved-outing-item,
+.export-stop-row,
+.need-breakdown__row,
+.field {
+  min-width: 0;
+}
+
+.stop-name,
+.stop-sub,
+.added-stop-name,
+.added-stop-address,
+.search-result-name,
+.search-result-address,
+.need-breakdown__reason,
+.claim-quote,
+.consent-url-item code,
+.saved-outing-info,
+.saved-outing-info span,
+.email-draft-header,
+.email-draft-header > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.consent-url-item code {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+textarea,
+.input,
+input[type='text'],
+input[type='email'],
+input[type='url'],
+select {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.email-draft-header {
+  min-width: 0;
+}
+
+.email-draft-actions {
+  min-width: 0;
+}
+
+.email-draft-actions > * {
+  max-width: 100%;
+}
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.search-result-item {
+  min-width: 0;
+}
+
+.search-result-info {
+  min-width: 0;
+}
+
+.export-stop-row {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 420px) {
+  .badge {
+    white-space: normal;
+  }
+
+  /* Stack reorder / remove controls under the stop information. */
+  .added-stop-item {
+    flex-wrap: wrap;
+  }
+
+  .added-stop-info {
+    flex-basis: calc(100% - 3rem);
+  }
+
+  .added-stop-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    padding-left: 2.5rem;
+  }
+
+  .search-result-item {
+    flex-wrap: wrap;
+  }
+
+  .search-result-item .btn-sm {
+    width: 100%;
+  }
+
+  .saved-outing-item {
+    flex-wrap: wrap;
+  }
+
+  .email-draft-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .email-draft-actions > a,
+  .email-draft-actions > button {
+    width: 100%;
+  }
+
+  .step-panel__actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* New Sprint 2 surfaces */
+.stale-evidence-banner,
+.draft-outdated,
+.export-warning {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--status-unknown-bg);
+  border: 1px solid var(--status-unknown-border);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+}
+
+.stale-evidence-banner p,
+.draft-outdated p,
+.export-warning p {
+  margin: 0;
+}
+
+.stale-evidence-banner .btn-sm,
+.draft-outdated .btn-sm {
+  justify-self: start;
+  white-space: normal;
+}
+
+.export-warning__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.search-result-warning {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--status-unknown-text);
+}
+
+/* Demo workspace: toggle switch and navigation targets */
+.toggle-switch {
+  width: 2.75rem;
+  height: 1.65rem;
+  min-width: 2.75rem;
+  min-height: 1.65rem;
+}
+
+.toggle-switch::after {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.toggle-switch:checked::after {
+  transform: translateX(calc(2.75rem - 2px - 1.25rem - 4px));
+}
+
+.nav-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
 }

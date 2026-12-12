@@ -22,8 +22,13 @@ export function persistOuting(outing: SavedOuting): void {
 }
 
 export function removeOuting(id: string): void {
-  const existing = loadSavedOutings();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(existing.filter((o) => o.id !== id)));
+  const remaining = loadSavedOutings().filter((o) => o.id !== id);
+  if (remaining.length === 0) {
+    // Leave no empty key behind once the last saved outing is gone.
+    localStorage.removeItem(STORAGE_KEY);
+    return;
+  }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
 }
 
 export function buildSavedOuting(input: {

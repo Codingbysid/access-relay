@@ -1,15 +1,19 @@
 import { useState } from 'react';
+import { CURRENT_LOCATION_AREA, roundCoordinate, type SearchLocation } from '../../lib/places-api.js';
 import type { SavedOuting } from '../../types.js';
 
 type Props = {
   area: string;
   onAreaChange: (area: string) => void;
+  /** Approximate coordinates, only when the visitor grants geolocation. Memory only, never saved. */
+  location?: SearchLocation | null;
+  onLocationChange?: (location: SearchLocation | null) => void;
   onNext: () => void;
   savedOutings?: SavedOuting[];
   onRestore?: (outing: SavedOuting) => void;
 };
 
-export function Step1Welcome({ area, onAreaChange, onNext, savedOutings = [], onRestore }: Props) {
+export function Step1Welcome({ area, onAreaChange, location = null, onLocationChange, onNext, savedOutings = [], onRestore }: Props) {
   const [geoStatus, setGeoStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [geoError, setGeoError] = useState<string | null>(null);
 
@@ -21,8 +25,12 @@ export function Step1Welcome({ area, onAreaChange, onNext, savedOutings = [], on
     setGeoStatus('loading');
     setGeoError(null);
     navigator.geolocation.getCurrentPosition(
-      () => {
-        onAreaChange('Using your current location');
+      (position) => {
+        onLocationChange?.({
+          lat: roundCoordinate(position.coords.latitude),
+          lng: roundCoordinate(position.coords.longitude),
+        });
+        onAreaChange(CURRENT_LOCATION_AREA);
         setGeoStatus('idle');
       },
       (err) => {
@@ -86,7 +94,11 @@ export function Step1Welcome({ area, onAreaChange, onNext, savedOutings = [], on
               placeholder="e.g. London, Edinburgh, Manchester city centre"
               value={area}
               autoComplete="off"
-              onChange={(e) => onAreaChange(e.target.value)}
+              onChange={(e) => {
+                onAreaChange(e.target.value);
+                // Typing a different area replaces the shared location.
+                onLocationChange?.(null);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && canContinue) onNext();
               }}
@@ -107,6 +119,13 @@ export function Step1Welcome({ area, onAreaChange, onNext, savedOutings = [], on
               )}
             </button>
           </div>
+
+          {location ? (
+            <p className="field-hint" role="status">
+              Using your approximate location (rounded to about 1 km) to bias place searches. It is
+              sent with those searches only and is never saved.
+            </p>
+          ) : null}
 
           {geoError ? (
             <p className="inline-error" role="alert">

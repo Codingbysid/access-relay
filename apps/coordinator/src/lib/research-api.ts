@@ -25,7 +25,15 @@ export type ResearchClaimDraft = {
   observedOrPublishedAt: string | null;
   appliesFrom?: string | null;
   appliesUntil?: string | null;
+  extractionMethod?: 'gemini_grounded' | 'heuristic_fallback';
 };
+
+export type ResearchExtractionMode =
+  | 'gemini_grounded'
+  | 'mixed'
+  | 'heuristic_fallback'
+  | 'ai_disabled'
+  | 'none';
 
 export type ResearchApiResult = {
   schemaVersion: string;
@@ -34,7 +42,8 @@ export type ResearchApiResult = {
   claims: ResearchClaimDraft[];
   contactEmail: string | null;
   contactPageUrl: string | null;
-  extractionMode: 'gemini_grounded' | 'heuristic_only' | 'ai_disabled';
+  extractionMode: ResearchExtractionMode;
+  extractionSummary?: { geminiClaims: number; heuristicClaims: number };
   warnings: string[];
   emailDomainMatchesWebsite?: boolean | null;
 };
@@ -53,6 +62,7 @@ export async function researchVenueFacts(
     visitDate?: string;
   },
   signal?: AbortSignal,
+  funded?: { token: string; runId: string } | null,
 ): Promise<ResearchResponse> {
   // Privacy guard: never send anything resembling personal requirements.
   const payload: Record<string, string | undefined> = {
@@ -66,7 +76,11 @@ export async function researchVenueFacts(
   try {
     response = await fetch(`${API_BASE_URL}/api/v1/research/venue-facts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        // Funded session only gates server-side extraction quota; it carries no personal data.
+        ...(funded ? { Authorization: `Bearer ${funded.token}`, 'X-AccessRelay-Run-Id': funded.runId } : {}),
+      },
       body: JSON.stringify(payload),
       signal,
     });
@@ -132,6 +146,7 @@ function mapClaimDraft(
     appliesFrom: draft.appliesFrom ?? null,
     appliesUntil: draft.appliesUntil ?? null,
     verificationState,
+    ...(draft.extractionMethod ? { extractionMethod: draft.extractionMethod } : {}),
   };
 }
 

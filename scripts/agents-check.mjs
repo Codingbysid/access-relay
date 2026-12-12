@@ -56,6 +56,17 @@ if (!coordinatorEngine.includes('async ensureFundedSessionToken(')) {
   process.exit(1);
 }
 
+const coordinatorRunner = await readFile(join(root, 'sites/coordinator/runtime/runner.js'), 'utf8');
+if (
+  !coordinatorEngine.includes('AccessRelay patch 0004') ||
+  !coordinatorRunner.includes('export function consumeModelBudget(') ||
+  !coordinatorLlm.includes('runIdHeader()')
+) {
+  console.error('Patch 0004 (bounded, abortable graph turns) missing from sites/coordinator/runtime.');
+  console.error('Run `pnpm agents:build` first.');
+  process.exit(1);
+}
+
 let missing = 0;
 for (const rel of requiredSites) {
   try {

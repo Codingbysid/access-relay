@@ -8,6 +8,7 @@ export const EVIDENCE_PROPERTIES = [
   'accessible_toilet',
   'toilet_grab_rails',
   'lift_state',
+  'lift_present',
   'accessible_parking',
   'ramp_access',
 ] as const;
@@ -31,6 +32,10 @@ export const EVIDENCE_VERIFICATION_STATES = [
 ] as const;
 
 export type VerificationState = (typeof EVIDENCE_VERIFICATION_STATES)[number];
+
+export const EXTRACTION_METHODS = ['gemini_grounded', 'heuristic_fallback'] as const;
+
+export type ExtractionMethod = (typeof EXTRACTION_METHODS)[number];
 
 /**
  * A single evidence claim about an accessibility property at a venue.
@@ -69,6 +74,8 @@ export interface EvidenceClaim {
   appliesFrom?: string | null;
   appliesUntil?: string | null;
   verificationState: VerificationState;
+  /** How a website claim was extracted. Keyword fallback claims are not AI output. */
+  extractionMethod?: ExtractionMethod;
 }
 
 /** A structured collection of evidence claims about one venue. */
@@ -133,11 +140,25 @@ export const NODE_KINDS = ['entrance', 'junction', 'gallery', 'dining', 'toilet'
 
 export type NodeKind = (typeof NODE_KINDS)[number];
 
+export const UNASSESSED_FACILITIES = ['lift', 'parking', 'ramp'] as const;
+
+export type UnassessedFacility = (typeof UNASSESSED_FACILITIES)[number];
+
 export type Requirement =
   | { id: string; kind: 'step_free'; required: boolean }
   | { id: string; kind: 'min_clear_width_cm'; value: number; required: boolean }
   | { id: string; kind: 'toilet_feature'; feature: ToiletFeature; required: boolean }
-  | { id: string; kind: 'unassessed'; text: string; required: boolean };
+  | {
+      id: string;
+      kind: 'unassessed';
+      text: string;
+      required: boolean;
+      /**
+       * Optional structured facility tag. Only a tagged requirement is matched against
+       * lift/parking/ramp evidence; free-text notes (no tag) are never keyword-matched.
+       */
+      facility?: UnassessedFacility;
+    };
 
 export interface RequirementProfile {
   schemaVersion: '1.0';
@@ -246,3 +267,10 @@ export {
   venueEvidenceRecordSchema,
 } from './schemas.js';
 
+
+export {
+  isBrandWideHomepage,
+  quoteSupportsProperty,
+  type ClaimRuleContext,
+  type ClaimRuleResult,
+} from './claim-rules.js';

@@ -24,6 +24,37 @@ export async function mintFundedSession(signal?: AbortSignal): Promise<FundedSes
   return (await response.json()) as FundedSession;
 }
 
+let sharedSession: { session: FundedSession; mintedAt: number } | null = null;
+let sharedSessionPending: Promise<FundedSession> | null = null;
+
+/**
+ * One funded session per page load, shared by the agent graph and venue research
+ * so per-session run limits are counted once. Re-minted shortly before expiry.
+ */
+export async function getSharedFundedSession(signal?: AbortSignal): Promise<FundedSession> {
+  if (sharedSession) {
+    const expires = Date.parse(sharedSession.session.expiresAt);
+    if (!Number.isFinite(expires) || expires - 60_000 > Date.now()) return sharedSession.session;
+    sharedSession = null;
+  }
+  if (!sharedSessionPending) {
+    sharedSessionPending = mintFundedSession(signal)
+      .then((session) => {
+        sharedSession = { session, mintedAt: Date.now() };
+        return session;
+      })
+      .finally(() => {
+        sharedSessionPending = null;
+      });
+  }
+  return sharedSessionPending;
+}
+
+export function resetSharedFundedSessionForTests(): void {
+  sharedSession = null;
+  sharedSessionPending = null;
+}
+
 /** Live smoke against the Fastify gateway (no :8790 BYOK proxy). */
 export async function fundedChatSmoke(input: {
   session: FundedSession;

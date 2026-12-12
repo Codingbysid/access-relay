@@ -1,0 +1,141 @@
+--- a/skills/agentify-website/runtime/llm.js
++++ b/skills/agentify-website/runtime/llm.js
+@@ -52,7 +52,7 @@
+ // Authorization.
+ 
+ export class LlmClient {
+-  constructor({ baseUrl, apiKey, trace, mock, publisherFunded, fundedSessionFetcher }) {
++  constructor({ baseUrl, apiKey, trace, mock, publisherFunded, fundedSessionFetcher, runIdProvider }) {
+     this.baseUrl = (baseUrl || "").replace(/\/$/, "");
+     this.trace = trace;
+     this.mock = !!mock;
+@@ -63,6 +63,15 @@
+     // AccessRelay patch 0003: session mint for funded gateway only.
+     this.fundedSessionFetcher = typeof fundedSessionFetcher === "function" ? fundedSessionFetcher : null;
+     this.fundedSessionToken = "";
++    // AccessRelay patch 0004: run id for per-run quota on the funded gateway.
++    this.runIdProvider = typeof runIdProvider === "function" ? runIdProvider : null;
++  }
++
++  /** X-AccessRelay-Run-Id, sent only to the AccessRelay funded inference base. */
++  runIdHeader() {
++    if (!this.publisherFunded || !this.isFundedInferenceBase() || !this.runIdProvider) return {};
++    const runId = String(this.runIdProvider() || "").trim();
++    return /^[A-Za-z0-9._:-]{1,128}$/.test(runId) ? { "X-AccessRelay-Run-Id": runId } : {};
+   }
+ 
+   /** True only for the AccessRelay Fastify funded inference base path. */
+@@ -145,6 +154,7 @@
+       const headers = {
+         "Content-Type": "application/json",
+         ...(await this.authorizationHeader()),
++        ...this.runIdHeader(),
+       };
+       if (hostOf(this.baseUrl) === "api.anthropic.com") {
+         headers["anthropic-dangerous-direct-browser-access"] = "true";
+--- a/skills/agentify-website/runtime/runner.js
++++ b/skills/agentify-website/runtime/runner.js
+@@ -62,6 +62,7 @@
+ 
+ export function consumeRemoteBudget(composition, targetKey, now = Date.now()) {
+   if (!composition) return null;
++  if (composition.signal?.aborted) return "the run was cancelled";
+   if (now >= composition.deadline) return "the composition deadline was reached";
+   if (composition.remoteCalls >= composition.maxRemoteCalls) {
+     return `the per-query limit of ${composition.maxRemoteCalls} third-party calls was reached`;
+@@ -73,9 +74,35 @@
+   return null;
+ }
+ 
++// AccessRelay patch 0004: strict per-turn model-call limit and cancellation.
++export function consumeModelBudget(composition, now = Date.now()) {
++  if (!composition) return null;
++  if (composition.signal?.aborted) return "the run was cancelled";
++  if (now >= composition.deadline) return "the query deadline was reached";
++  if (Number.isFinite(composition.maxModelCalls) && (composition.modelCalls || 0) >= composition.maxModelCalls) {
++    return `the per-query limit of ${composition.maxModelCalls} model calls was reached`;
++  }
++  composition.modelCalls = (composition.modelCalls || 0) + 1;
++  return null;
++}
++
++function mergeAbortSignals(first, second) {
++  if (!first) return second;
++  if (!second) return first;
++  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
++    return AbortSignal.any([first, second]);
++  }
++  const merged = new AbortController();
++  const forward = (source) => () => merged.abort(source.reason);
++  if (first.aborted) merged.abort(first.reason); else first.addEventListener("abort", forward(first), { once: true });
++  if (second.aborted) merged.abort(second.reason); else second.addEventListener("abort", forward(second), { once: true });
++  return merged.signal;
++}
++
+ export function consumeAgentBudget(composition, now = Date.now()) {
+   if (!composition) return null;
+-  if (now >= composition.deadline) return "the 90-second query deadline was reached";
++  if (composition.signal?.aborted) return "the run was cancelled";
++  if (now >= composition.deadline) return "the query deadline was reached";
+   if (composition.agentCalls >= composition.maxAgentCalls) {
+     return `the per-query limit of ${composition.maxAgentCalls} agent invocations was reached`;
+   }
+@@ -578,8 +605,16 @@
+         applyPendingSteering(ctx.turnControl, (text) => messages.push({ role: "user", content: text }));
+       }
+       const onContentDelta = isTopFrontMan ? (t) => ctx.onAnswerDelta?.(t) : undefined;
++      ctx.composition?.signal?.throwIfAborted?.();
++      const modelBudgetReason = consumeModelBudget(ctx.composition);
++      if (modelBudgetReason) {
++        ctx.trace.note("composition_limit", {
++          parent: agentSpan, origin, agent: agentName, reason: modelBudgetReason, modelCalls: ctx.composition?.modelCalls,
++        });
++        throw new Error(`Model call blocked: ${modelBudgetReason}.`);
++      }
+       const attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
+-        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));
++        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal: mergeAbortSignals(signal, ctx.composition?.signal) }));
+       if (attempt.interrupted) {
+         step -= 1; // steering retries the same model step; it is not an agent step
+         continue;
+--- a/skills/agentify-website/runtime/engine.js
++++ b/skills/agentify-website/runtime/engine.js
+@@ -252,6 +252,8 @@
+       publisherFunded,
+       // AccessRelay patch 0003: mint session; Authorization only on inference baseUrl.
+       fundedSessionFetcher: publisherFunded ? () => this.ensureFundedSessionToken(routerBase) : null,
++      // AccessRelay patch 0004: one run id per graph turn.
++      runIdProvider: () => this.activeRunId || "",
+     });
+     return { network, bundleUrl, integrity, llm, hoconUrl, validation };
+   }
+@@ -581,7 +583,10 @@
+     return stream;
+   }
+ 
+-  async runTurn(userText, { slyData, interaction, _streamToken, _turnControl } = {}) {
++  async runTurn(userText, { slyData, interaction, _streamToken, _turnControl, signal, limits, runId } = {}) {
++    // AccessRelay patch 0004: cancelled turns never start; limits bound every graph.
++    signal?.throwIfAborted?.();
++    this.activeRunId = runId || "";
+     if (!this.top) await this.loadTop();
+     const runSpan = this.trace.start("run", { origin: hostOf(this.top.base), input: userText, streamToken: _streamToken });
+     _turnControl?.attach(this.trace, runSpan);
+@@ -601,11 +606,14 @@
+         composition: {
+           remoteCalls: 0,
+           peerCalls: new Map(),
+-          maxRemoteCalls: 4,
++          maxRemoteCalls: Number.isFinite(limits?.maxRemoteCalls) ? limits.maxRemoteCalls : 4,
+           maxCallsPerPeer: 1,
+           agentCalls: 0,
+-          maxAgentCalls: 24,
+-          deadline: Date.now() + 90_000,
++          maxAgentCalls: Number.isFinite(limits?.maxAgentCalls) ? limits.maxAgentCalls : 24,
++          modelCalls: 0,
++          maxModelCalls: Number.isFinite(limits?.maxModelCalls) ? limits.maxModelCalls : Infinity,
++          signal: signal || null,
++          deadline: Date.now() + (Number.isFinite(limits?.deadlineMs) ? limits.deadlineMs : 90_000),
+         },
+       });
+       const message = interactionMessage(userText, interaction);

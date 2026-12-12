@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PlannerNeed, PlannerStop, SavedOuting, StopEmailDraft, StopVisit } from '../../types.js';
-import { hoursForVisitDay } from '../../lib/opening-hours.js';
+import {
+  buildExportJson,
+  buildExportTxt,
+  PERSONAL_EXPORT_WARNING,
+  type ExportInput,
+} from '../../lib/outing-export.js';
+import type { StopAssessmentView } from '../../lib/stop-assessment.js';
 import { buildSavedOuting, loadSavedOutings, persistOuting, removeOuting } from '../../lib/saved-outings.js';
 import type { StopResult } from './Step4ConsentResearch.js';
 
@@ -10,155 +16,12 @@ type Props = {
   stopVisits: StopVisit[];
   needs: PlannerNeed[];
   researchResults: Record<string, StopResult>;
+  assessments: Record<string, StopAssessmentView>;
   emailDrafts: StopEmailDraft[];
   onBack: () => void;
   onStartOver: () => void;
   onRestore?: (outing: SavedOuting) => void;
 };
-
-function claimLines(result: Extract<StopResult, { status: 'success' }>): string[] {
-  return result.record.claims
-    .filter((c) => c.state === 'known')
-    .map((c) => {
-      const quote = c.supportingQuote ? ` “${c.supportingQuote}”` : '';
-      return `   - ${c.property}: ${String(c.value)} (${c.sourceType}) ${c.sourceUrl}${quote}`;
-    });
-}
-
-function buildExportJson(input: {
-  area: string;
-  stops: PlannerStop[];
-  stopVisits: StopVisit[];
-  needs: PlannerNeed[];
-  researchResults: Record<string, StopResult>;
-  emailDrafts: StopEmailDraft[];
-  exportedAt: string;
-}): unknown {
-  return {
-    schemaVersion: 'accessrelay-outing-export/1',
-    exportedAt: input.exportedAt,
-    warnings: [
-      'Travel between venues is not checked.',
-      'Accessibility information was retrieved from public venue websites and has not been independently verified.',
-      'Email drafts were not sent automatically.',
-      'Private access notes stay in this browser unless you opted in to include them in a staff email.',
-    ],
-    area: input.area,
-    stops: input.stops.map((stop, idx) => {
-      const result = input.researchResults[stop.id];
-      const visit = input.stopVisits[idx];
-      const hours = visit
-        ? hoursForVisitDay(stop.openingHours, visit.date, visit.timeZone)
-        : null;
-      return {
-        stopId: stop.id,
-        label: stop.label,
-        address: stop.address ?? null,
-        placeId: stop.placeId ?? null,
-        officialWebsiteUrl: stop.officialWebsiteUrl ?? null,
-        openingHoursOnVisitDay: hours,
-        visit: visit
-          ? { date: visit.date, startTime: visit.startTime, endTime: visit.endTime, timeZone: visit.timeZone }
-          : null,
-        researchStatus: result?.status ?? 'idle',
-        overallAssessment: result?.status === 'success' ? result.assessment.status : null,
-        caveats: result?.status === 'success' ? result.assessment.caveats : [],
-        contactEmail: result?.status === 'success' ? result.contactEmail : null,
-        perNeed:
-          result?.status === 'success'
-            ? result.assessment.checks.map((check) => {
-                const claim = result.record.claims[check.claimIndices[0] ?? -1];
-                return {
-                  requirementId: check.requirementId,
-                  status: check.status,
-                  reasonCode: check.reasonCode,
-                  quote: claim?.supportingQuote ?? null,
-                  sourceUrl: claim?.sourceUrl ?? null,
-                  sourceType: claim?.sourceType ?? null,
-                };
-              })
-            : [],
-        claims:
-          result?.status === 'success'
-            ? result.record.claims.map((c) => ({
-                property: c.property,
-                value: c.value,
-                sourceType: c.sourceType,
-                sourceUrl: c.sourceUrl,
-                supportingQuote: c.supportingQuote,
-                retrievedAt: c.retrievedAt,
-                observedOrPublishedAt: c.observedOrPublishedAt,
-              }))
-            : [],
-      };
-    }),
-    needs: input.needs.map((n) => ({
-      id: n.id,
-      kind: n.kind,
-      level: n.level,
-      value: n.kind === 'min_clear_width_cm' ? n.value : undefined,
-      feature: n.feature,
-    })),
-  };
-}
-
-function buildExportTxt(input: {
-  area: string;
-  stops: PlannerStop[];
-  stopVisits: StopVisit[];
-  needs: PlannerNeed[];
-  researchResults: Record<string, StopResult>;
-  exportedAt: string;
-}): string {
-  const lines: string[] = [
-    'AccessRelay Outing Report',
-    `Exported: ${input.exportedAt}`,
-    `Area: ${input.area}`,
-    '',
-    'WARNINGS:',
-    '- Travel between venues is not checked.',
-    '- Accessibility information has not been independently verified.',
-    '',
-    'STOPS:',
-  ];
-
-  input.stops.forEach((stop, idx) => {
-    const result = input.researchResults[stop.id];
-    const visit = input.stopVisits[idx];
-    const hours = visit ? hoursForVisitDay(stop.openingHours, visit.date, visit.timeZone) : null;
-    lines.push(`\n${idx + 1}. ${stop.label}`);
-    if (stop.address) lines.push(`   Address: ${stop.address}`);
-    if (visit) {
-      lines.push(`   Visit: ${visit.date} ${visit.startTime}–${visit.endTime} ${visit.timeZone}`);
-    }
-    if (hours) lines.push(`   Hours: ${hours}`);
-    if (result?.status === 'success') {
-      lines.push(`   Assessment: ${result.assessment.status.toUpperCase()}`);
-      if (result.contactEmail) lines.push(`   Contact: ${result.contactEmail}`);
-      result.assessment.checks.forEach((check) => {
-        const claim = result.record.claims[check.claimIndices[0] ?? -1];
-        lines.push(`   Need ${check.requirementId}: ${check.status} (${check.reasonCode})`);
-        if (claim?.supportingQuote) lines.push(`     Quote: ${claim.supportingQuote}`);
-        if (claim?.sourceUrl) lines.push(`     Source: ${claim.sourceUrl}`);
-      });
-      const quotes = claimLines(result);
-      if (quotes.length > 0) {
-        lines.push('   Findings:');
-        lines.push(...quotes);
-      }
-      if (result.assessment.caveats.length > 0) {
-        lines.push('   Unresolved:');
-        result.assessment.caveats.forEach((c) => lines.push(`   - ${c}`));
-      }
-    } else if (result?.status === 'error') {
-      lines.push(`   Research failed: ${result.error}`);
-    } else {
-      lines.push('   Not researched');
-    }
-  });
-
-  return lines.join('\n');
-}
 
 function downloadFile(filename: string, content: string, type: string): void {
   const blob = new Blob([content], { type });
@@ -176,6 +39,7 @@ export function Step6SaveExport({
   stopVisits,
   needs,
   researchResults,
+  assessments,
   emailDrafts,
   onBack,
   onStartOver,
@@ -184,6 +48,20 @@ export function Step6SaveExport({
   const [savedOutings, setSavedOutings] = useState<SavedOuting[]>(() => loadSavedOutings());
   const [justSaved, setJustSaved] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [redact, setRedact] = useState(false);
+  const [confirmJson, setConfirmJson] = useState(false);
+  const warningRef = useRef<HTMLDivElement | null>(null);
+  const jsonButtonRef = useRef<HTMLButtonElement | null>(null);
+  const warnedBefore = useRef(false);
+
+  useEffect(() => {
+    if (confirmJson) {
+      warnedBefore.current = true;
+      warningRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    } else if (warnedBefore.current) {
+      jsonButtonRef.current?.focus();
+    }
+  }, [confirmJson]);
 
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -215,39 +93,41 @@ export function Step6SaveExport({
     setStatusMessage('Saved outing deleted.');
   }
 
-  function exportJson() {
-    const exportedAt = new Date().toISOString();
-    const payload = buildExportJson({
+  function exportInput(): ExportInput {
+    return {
       area,
       stops,
       stopVisits,
       needs,
       researchResults,
-      emailDrafts,
-      exportedAt,
-    });
-    downloadFile(
-      `accessrelay-outing-${new Date().toISOString().slice(0, 10)}.json`,
-      JSON.stringify(payload, null, 2),
-      'application/json',
-    );
+      assessments,
+      exportedAt: new Date().toISOString(),
+      redact,
+    };
+  }
+
+  function fileStem(): string {
+    return `accessrelay-outing${redact ? '-redacted' : ''}-${new Date().toISOString().slice(0, 10)}`;
+  }
+
+  function downloadJson() {
+    downloadFile(`${fileStem()}.json`, JSON.stringify(buildExportJson(exportInput()), null, 2), 'application/json');
+    setConfirmJson(false);
+    setStatusMessage(redact ? 'Redacted JSON exported.' : 'JSON exported.');
+  }
+
+  function exportJson() {
+    // Personal requirements are in the file: ask first. Redacted exports go straight through.
+    if (redact) {
+      downloadJson();
+    } else {
+      setConfirmJson(true);
+    }
   }
 
   function exportTxt() {
-    const exportedAt = new Date().toISOString();
-    const content = buildExportTxt({
-      area,
-      stops,
-      stopVisits,
-      needs,
-      researchResults,
-      exportedAt,
-    });
-    downloadFile(
-      `accessrelay-outing-${new Date().toISOString().slice(0, 10)}.txt`,
-      content,
-      'text/plain',
-    );
+    downloadFile(`${fileStem()}.txt`, buildExportTxt(exportInput()), 'text/plain');
+    setStatusMessage(redact ? 'Redacted text report exported.' : 'Text report exported.');
   }
 
   return (
@@ -277,7 +157,7 @@ export function Step6SaveExport({
           <div className="export-stop-list">
             {stops.map((stop, idx) => {
               const result = researchResults[stop.id];
-              const status = result?.status === 'success' ? result.assessment.status : null;
+              const status = result?.status === 'success' ? (assessments[stop.id]?.assessment.status ?? null) : null;
               return (
                 <div key={stop.id} className="export-stop-row">
                   <span className="stop-sub">{idx + 1}. {stop.label}</span>
@@ -300,17 +180,54 @@ export function Step6SaveExport({
           </div>
         </div>
 
+        <label className="consent-checkbox">
+          <input
+            type="checkbox"
+            checked={redact}
+            onChange={(e) => {
+              setRedact(e.target.checked);
+              setConfirmJson(false);
+            }}
+          />
+          <span>Export redacted (no personal needs)</span>
+        </label>
+
         <div className="export-actions">
           <button type="button" className="btn-primary" onClick={saveCurrentOuting}>
             {justSaved ? 'Saved ✓' : 'Save to browser storage'}
           </button>
-          <button type="button" className="btn-secondary" onClick={exportJson}>
+          <button type="button" ref={jsonButtonRef} className="btn-secondary" onClick={exportJson}>
             Export JSON
           </button>
           <button type="button" className="btn-secondary" onClick={exportTxt}>
             Export TXT
           </button>
         </div>
+
+        {confirmJson ? (
+          <div ref={warningRef} className="export-warning" role="alertdialog" aria-labelledby="export-warning-title" aria-describedby="export-warning-body">
+            <p id="export-warning-title"><strong>This JSON includes your personal requirements</strong></p>
+            <p id="export-warning-body">{PERSONAL_EXPORT_WARNING}</p>
+            <div className="export-warning__actions">
+              <button type="button" className="btn-primary btn-sm" onClick={downloadJson}>
+                Download with my needs
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => {
+                  setRedact(true);
+                  setConfirmJson(false);
+                }}
+              >
+                Switch to redacted export
+              </button>
+              <button type="button" className="btn-ghost btn-sm" onClick={() => setConfirmJson(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {savedOutings.length > 0 ? (
           <div className="saved-outings">

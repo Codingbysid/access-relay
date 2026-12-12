@@ -9,6 +9,13 @@ import {
 import { evaluate } from '@accessrelay/access-engine';
 import type { RequirementProfile } from '@accessrelay/contracts';
 import { ActionBridgeClient } from './action-bridge.js';
+import { fallbackTrace, latestCapture, runGraphTurn, type GraphTurnInput } from './agent-graph.js';
+import {
+  EXECUTION_PATH_LABEL,
+  PEER_GRAPH_LIMITS,
+  type AgentExecutionTrace,
+} from './agent-trace.js';
+import type { InferenceMode } from './planner-runtime.js';
 import type { StopEvidence } from '../types.js';
 
 export type ConsentPrompt = (input: {
@@ -68,6 +75,29 @@ export function assertPayloadWithinBounds(payload: unknown, maxBytes = MAX_PEER_
   }
 }
 
+/** What the model sees from get_access_snapshot: identity only, never the full snapshot. */
+export function summarizeSnapshotForModel(payload: unknown): unknown {
+  if (!payload || typeof payload !== 'object') return { ok: false, note: 'Unexpected snapshot shape.' };
+  const record = payload as Record<string, unknown>;
+  return {
+    ok: true,
+    venueId: typeof record['venueId'] === 'string' ? record['venueId'] : null,
+    revision: typeof record['revision'] === 'number' ? record['revision'] : null,
+    dataMode: typeof record['dataMode'] === 'string' ? record['dataMode'] : null,
+    publishedAt: typeof record['publishedAt'] === 'string' ? record['publishedAt'] : null,
+    note: 'Full snapshot captured by the browser for local checking. Report only these values.',
+  };
+}
+
+export function buildPeerGraphMessage(input: { label: string; venueId: string; visitDate: string }): string {
+  return [
+    `Collect the published access snapshot for ${input.label} from its approved partner site.`,
+    'Ask the partner for only the public venue id and visit date below. Do not include anything else.',
+    `venueId: ${input.venueId}`,
+    `visitDate: ${input.visitDate}`,
+  ].join('\n');
+}
+
 export function loadStopsViaPeerBridge(input: {
   stops: PeerStopConfig[];
   visitDate: string;
@@ -75,6 +105,12 @@ export function loadStopsViaPeerBridge(input: {
   evaluationTime: string;
   promptConsent: ConsentPrompt;
   onEvent: (event: PeerRunEvent) => void;
+  /** Receives one structured Agent Execution Trace per stop. */
+  onTrace?: (trace: AgentExecutionTrace) => void;
+  /** Model-driven graph is used only when this resolves to funded inference or BYOK. */
+  inference?: InferenceMode;
+  /** Test seam. */
+  runGraph?: (input: GraphTurnInput) => ReturnType<typeof runGraphTurn>;
   signal?: AbortSignal;
 }): PeerLoadHandle {
   const controller = createRunController(
@@ -192,38 +228,133 @@ export function loadStopsViaPeerBridge(input: {
           task.destinationOrigin,
           'Peer bridge URL',
         );
-        const client = new ActionBridgeClient(bridgeUrl, manifest.brand);
-        try {
-          await client.connect(combined.signal);
+        const stopStarted = new Date().toISOString();
+        const stopRunId = `${run.runId}-${stop.stopId}`.replace(/[^A-Za-z0-9._:-]/g, '-').slice(0, 96);
+        const stopScope = `peer:${stop.venueId}`;
+        let rawSnapshot: unknown;
+        let attempted: AgentExecutionTrace | undefined;
+        let fallbackReason: string;
+
+        if (input.inference && input.inference.kind !== 'none') {
+          controller.setState(run.runId, 'running');
+          push({
+            source: 'adapter',
+            type: 'execution_path',
+            path: 'agent-graph',
+            label: EXECUTION_PATH_LABEL['agent-graph'],
+            stopId: stop.stopId,
+            limits: PEER_GRAPH_LIMITS,
+          });
+          const mode = input.inference;
+          const graph = await (input.runGraph ?? runGraphTurn)({
+            scope: stopScope,
+            runId: stopRunId,
+            message: buildPeerGraphMessage({
+              label: stop.label,
+              venueId: stop.venueId,
+              visitDate: input.visitDate,
+            }),
+            limits: PEER_GRAPH_LIMITS,
+            expectNetwork: 'accessrelay_planner',
+            approvedPeerOrigins: [task.destinationOrigin],
+            signal: combined.signal,
+            funded: mode.kind === 'funded' ? { token: mode.session.token, expiresAt: mode.session.expiresAt } : null,
+            byok: mode.kind === 'byok' ? { key: mode.key, router: mode.router, model: mode.model } : null,
+            rules: [
+              {
+                action: 'get_access_snapshot',
+                sendArgs: { venueId: stop.venueId },
+                summarize: summarizeSnapshotForModel,
+              },
+            ],
+          });
           if (!controller.isActive(run.runId)) {
             throw new DOMException('Run cancelled', 'AbortError');
           }
-          push({
-            source: 'adapter',
-            type: 'bridge_connected',
-            origin: task.destinationOrigin,
-            bridgeUrl,
-          });
-          const catalog = (await client.request('catalog', {}, combined.signal)) as Array<{
-            name: string;
-          }>;
-          push({
-            source: 'adapter',
-            type: 'bridge_catalog',
-            actions: catalog.map((item) => item.name),
-          });
+          const captured = graph.ok ? latestCapture(graph.captures, 'get_access_snapshot') : undefined;
+          if (graph.ok && captured) {
+            rawSnapshot = captured.payload;
+            input.onTrace?.(graph.trace);
+            push({
+              source: 'adapter',
+              type: 'agent_graph_completed',
+              stopId: stop.stopId,
+              agentEntries: graph.trace.entries.filter((entry) => entry.kind === 'agent').length,
+              toolEntries: graph.trace.entries.filter((entry) => entry.kind === 'tool').length,
+              rawEvidenceBytes: captured.bytes,
+            });
+          } else {
+            if (!graph.ok && graph.aborted) {
+              throw new DOMException('Run cancelled', 'AbortError');
+            }
+            attempted = graph.trace;
+            fallbackReason = graph.ok
+              ? 'The agent graph finished without a captured snapshot.'
+              : `Agent graph failed: ${graph.error}`;
+          }
+        } else {
+          fallbackReason =
+            input.inference?.kind === 'none'
+              ? input.inference.reason
+              : 'Funded inference or BYOK is not active.';
+        }
 
-          controller.setState(run.runId, 'running');
-          const rawSnapshot = await client.request(
-            'execute',
-            {
-              name: 'get_access_snapshot',
-              args: { venueId: stop.venueId },
-              requestId: `coord-${run.runId}-${stop.stopId}`,
-            },
-            combined.signal,
+        if (rawSnapshot === undefined) {
+          push({
+            source: 'adapter',
+            type: 'execution_path',
+            path: 'direct-bridge-fallback',
+            label: EXECUTION_PATH_LABEL['direct-bridge-fallback'],
+            stopId: stop.stopId,
+            reason: fallbackReason!,
+          });
+          const client = new ActionBridgeClient(bridgeUrl, manifest.brand);
+          try {
+            await client.connect(combined.signal);
+            if (!controller.isActive(run.runId)) {
+              throw new DOMException('Run cancelled', 'AbortError');
+            }
+            push({
+              source: 'adapter',
+              type: 'bridge_connected',
+              origin: task.destinationOrigin,
+              bridgeUrl,
+            });
+            const catalog = (await client.request('catalog', {}, combined.signal)) as Array<{
+              name: string;
+            }>;
+            push({
+              source: 'adapter',
+              type: 'bridge_catalog',
+              actions: catalog.map((item) => item.name),
+            });
+
+            controller.setState(run.runId, 'running');
+            rawSnapshot = await client.request(
+              'execute',
+              {
+                name: 'get_access_snapshot',
+                args: { venueId: stop.venueId },
+                requestId: `coord-${run.runId}-${stop.stopId}`,
+              },
+              combined.signal,
+            );
+          } finally {
+            client.dispose();
+          }
+          input.onTrace?.(
+            fallbackTrace({
+              runId: stopRunId,
+              scope: stopScope,
+              path: 'direct-bridge-fallback',
+              reason: fallbackReason!,
+              startedAt: stopStarted,
+              attempted,
+            }),
           );
+        }
 
+        {
           if (!controller.isActive(run.runId)) {
             throw new DOMException('Run cancelled', 'AbortError');
           }
@@ -273,8 +404,6 @@ export function loadStopsViaPeerBridge(input: {
             fetchedAt,
             etag: null,
           });
-        } finally {
-          client.dispose();
         }
       }
 

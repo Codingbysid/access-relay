@@ -1,5 +1,8 @@
 import { lookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
 import { ApiError } from '../errors.js';
 
 const MAX_REDIRECTS = 3;
@@ -162,8 +165,70 @@ async function readBodyLimited(response: Response, maxBytes: number): Promise<st
 }
 
 /**
+ * Open the connection to the exact IP addresses that passed the SSRF check, so a second
+ * DNS lookup (DNS rebinding) cannot swap in a private address between check and connect.
+ * TLS SNI and the Host header still use the original hostname.
+ */
+export function pinnedFetch(validatedIps: string[]): typeof fetch {
+  return (async (input: string | URL | { url: string }, init?: RequestInit): Promise<Response> => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    const transport = url.protocol === 'https:' ? https : http;
+    const signal = init?.signal ?? undefined;
+    return await new Promise<Response>((resolve, reject) => {
+      let index = 0;
+      const request = transport.request(
+        {
+          protocol: url.protocol,
+          hostname: url.hostname,
+          port: url.port || undefined,
+          path: `${url.pathname}${url.search}`,
+          method: init?.method ?? 'GET',
+          headers: (init?.headers as Record<string, string> | undefined) ?? {},
+          servername: isIP(url.hostname) ? undefined : url.hostname,
+          lookup: (_hostname, options, callback) => {
+            const address = validatedIps[index % validatedIps.length]!;
+            index += 1;
+            const family = isIP(address) === 6 ? 6 : 4;
+            if (options && typeof options === 'object' && 'all' in options && options.all) {
+              (callback as unknown as (e: Error | null, a: Array<{ address: string; family: number }>) => void)(
+                null,
+                [{ address, family }],
+              );
+            } else {
+              callback(null, address, family);
+            }
+          },
+          signal,
+        },
+        (res) => {
+          const headers = new Headers();
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (Array.isArray(value)) for (const item of value) headers.append(key, item);
+            else if (typeof value === 'string') headers.set(key, value);
+          }
+          const status = res.statusCode ?? 502;
+          const nullBody = status === 204 || status === 304 || (status >= 300 && status < 400);
+          resolve(
+            new Response(nullBody ? null : (Readable.toWeb(res) as unknown as ReadableStream), {
+              status,
+              headers,
+            }),
+          );
+          if (nullBody) res.resume();
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+  }) as typeof fetch;
+}
+
+/**
  * Fetch a public URL with DNS pre-resolution SSRF checks, redirect re-validation,
- * timeout, size bound, and content-type allowlist.
+ * a deadline that covers headers AND the full body read, size bound, and content-type allowlist.
+ *
+ * Without an injected `fetchImpl`, the connection is pinned to the validated IP addresses
+ * (no second DNS lookup), which closes the DNS-rebinding window.
  */
 export async function safeFetchText(
   rawUrl: string,
@@ -173,83 +238,109 @@ export async function safeFetchText(
     maxRedirects?: number;
     fetchImpl?: typeof fetch;
     resolveHostname?: HostnameResolver;
+    signal?: AbortSignal;
   },
 ): Promise<SafeFetchResult> {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_BYTES;
   const maxRedirects = options?.maxRedirects ?? MAX_REDIRECTS;
-  const fetchImpl = options?.fetchImpl ?? fetch;
   const resolveHostname = options?.resolveHostname ?? defaultHostnameResolver;
 
   let current = assertPublicHttpUrl(rawUrl);
-  await assertHostnameResolvesPublic(current.hostname, resolveHostname);
+  let validatedIps = await assertHostnameResolvesPublic(current.hostname, resolveHostname);
 
   for (let redirectCount = 0; ; redirectCount += 1) {
+    // The deadline stays armed until the response body has been fully consumed.
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let response: Response;
+    const timer = setTimeout(() => controller.abort(new Error('deadline')), timeoutMs);
+    const onOuterAbort = () => controller.abort(options?.signal?.reason);
+    if (options?.signal) {
+      if (options.signal.aborted) onOuterAbort();
+      else options.signal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    const fetchImpl = options?.fetchImpl ?? pinnedFetch(validatedIps);
     try {
-      response = await fetchImpl(current.href, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          Accept: 'text/html, text/plain;q=0.9, */*;q=0.1',
-          'User-Agent': 'AccessRelayVenueResearch/1.0 (+https://accessrelay.dev)',
-        },
-      });
-    } catch (error) {
-      if (error instanceof ApiError) throw error;
-      throw new ApiError(
-        'DEPENDENCY_UNAVAILABLE',
-        `Failed to fetch ${current.href}: ${error instanceof Error ? error.message : String(error)}`,
-        502,
-      );
+      let response: Response;
+      try {
+        response = await fetchImpl(current.href, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            Accept: 'text/html, text/plain;q=0.9, */*;q=0.1',
+            'User-Agent': 'AccessRelayVenueResearch/1.0 (+https://accessrelay.dev)',
+          },
+        });
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(
+          'DEPENDENCY_UNAVAILABLE',
+          `Failed to fetch ${current.href}: ${error instanceof Error ? error.message : String(error)}`,
+          502,
+        );
+      }
+
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        await response.body?.cancel().catch(() => undefined);
+        if (redirectCount >= maxRedirects) {
+          throw new ApiError('BAD_REQUEST', 'Too many redirects while fetching URL.', 400, {
+            code: 'SSRF_TOO_MANY_REDIRECTS',
+          });
+        }
+        const location = response.headers.get('location');
+        if (!location) {
+          throw new ApiError('BAD_REQUEST', 'Redirect missing Location header.', 400);
+        }
+        const next = assertPublicHttpUrl(new URL(location, current).href);
+        validatedIps = await assertHostnameResolvesPublic(next.hostname, resolveHostname);
+        current = next;
+        continue;
+      }
+
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ApiError(
+          'DEPENDENCY_UNAVAILABLE',
+          `Upstream returned HTTP ${response.status} for ${current.href}.`,
+          502,
+        );
+      }
+
+      const contentType = response.headers.get('content-type');
+      if (!contentTypeAllowed(contentType)) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ApiError(
+          'BAD_REQUEST',
+          `Content-Type not allowed (${contentType ?? 'missing'}).`,
+          400,
+          { code: 'CONTENT_TYPE_REJECTED' },
+        );
+      }
+
+      let bodyText: string;
+      try {
+        bodyText = await readBodyLimited(response, maxBytes);
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(
+          'DEPENDENCY_UNAVAILABLE',
+          controller.signal.aborted
+            ? `Timed out reading the response body from ${current.href}.`
+            : `Failed reading the response body from ${current.href}.`,
+          502,
+          { code: 'SSRF_BODY_TIMEOUT' },
+        );
+      }
+      return {
+        finalUrl: current.href,
+        contentType: contentType ?? 'text/plain',
+        bodyText,
+        status: response.status,
+      };
     } finally {
       clearTimeout(timer);
+      options?.signal?.removeEventListener('abort', onOuterAbort);
     }
-
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      if (redirectCount >= maxRedirects) {
-        throw new ApiError('BAD_REQUEST', 'Too many redirects while fetching URL.', 400, {
-          code: 'SSRF_TOO_MANY_REDIRECTS',
-        });
-      }
-      const location = response.headers.get('location');
-      if (!location) {
-        throw new ApiError('BAD_REQUEST', 'Redirect missing Location header.', 400);
-      }
-      const next = assertPublicHttpUrl(new URL(location, current).href);
-      await assertHostnameResolvesPublic(next.hostname, resolveHostname);
-      current = next;
-      continue;
-    }
-
-    if (!response.ok) {
-      throw new ApiError(
-        'DEPENDENCY_UNAVAILABLE',
-        `Upstream returned HTTP ${response.status} for ${current.href}.`,
-        502,
-      );
-    }
-
-    const contentType = response.headers.get('content-type');
-    if (!contentTypeAllowed(contentType)) {
-      throw new ApiError(
-        'BAD_REQUEST',
-        `Content-Type not allowed (${contentType ?? 'missing'}).`,
-        400,
-        { code: 'CONTENT_TYPE_REJECTED' },
-      );
-    }
-
-    const bodyText = await readBodyLimited(response, maxBytes);
-    return {
-      finalUrl: current.href,
-      contentType: contentType ?? 'text/plain',
-      bodyText,
-      status: response.status,
-    };
   }
 }
 

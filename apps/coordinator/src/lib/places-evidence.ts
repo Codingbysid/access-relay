@@ -1,4 +1,4 @@
-import type { EvidenceClaim, VenueEvidenceRecord } from '@accessrelay/contracts';
+import { isBrandWideHomepage, type EvidenceClaim, type VenueEvidenceRecord } from '@accessrelay/contracts';
 import type { PlannerStop } from '../types.js';
 
 function listingClaim(
@@ -62,4 +62,26 @@ export function placesAttributionNote(note: string | undefined): string {
     return 'Powered by Google';
   }
   return note;
+}
+
+export { isBrandWideHomepage };
+
+/** Per-feature, per-branch attribution for Google Places listing flags that report "not accessible". */
+export function listingWarningsForStop(stop: PlannerStop): string[] {
+  const opts = stop.accessibilityOptions;
+  if (!opts) return [];
+  const where = stop.address ? `${stop.label} (${stop.address})` : stop.label;
+  const features: Array<[keyof NonNullable<PlannerStop['accessibilityOptions']>, string]> = [
+    ['wheelchairAccessibleEntrance', 'entrance'],
+    ['wheelchairAccessibleRestroom', 'restroom'],
+    ['wheelchairAccessibleParking', 'parking'],
+    ['wheelchairAccessibleSeating', 'seating'],
+  ];
+  return features.flatMap(([key, name]) =>
+    opts[key] === false
+      ? [
+          `Google Places listing for ${where} reports the ${name} as not wheelchair accessible. This is a listing flag for this branch only, not a measurement — verify before visiting.`,
+        ]
+      : [],
+  );
 }

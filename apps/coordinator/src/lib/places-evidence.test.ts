@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { placesAttributionNote, placesListingClaims } from './places-evidence.js';
+import {
+  isBrandWideHomepage,
+  listingWarningsForStop,
+  placesAttributionNote,
+  placesListingClaims,
+} from './places-evidence.js';
 import type { PlannerStop } from '../types.js';
 
 describe('placesListingClaims', () => {
@@ -29,5 +34,38 @@ describe('placesAttributionNote', () => {
     expect(
       placesAttributionNote('You must display a "Powered by Google" attribution when showing these results.'),
     ).toBe('Powered by Google');
+  });
+});
+
+describe('listingWarningsForStop', () => {
+  const base: PlannerStop = {
+    id: 's1',
+    label: 'ARAKU Coffee',
+    address: 'Indiranagar, Bengaluru',
+    useOfficialWebsite: false,
+    accessibilityOptions: {
+      wheelchairAccessibleParking: null,
+      wheelchairAccessibleEntrance: false,
+      wheelchairAccessibleRestroom: true,
+      wheelchairAccessibleSeating: false,
+    },
+  };
+
+  it('attributes each warning to one feature and this branch', () => {
+    const warnings = listingWarningsForStop(base);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatch(/ARAKU Coffee \(Indiranagar, Bengaluru\).*entrance/);
+    expect(warnings[1]).toMatch(/seating/);
+    expect(warnings.join(' ')).not.toMatch(/restroom|parking/);
+  });
+});
+
+describe('isBrandWideHomepage', () => {
+  it('flags bare roots and locale roots only', () => {
+    expect(isBrandWideHomepage('https://araku.in/')).toBe(true);
+    expect(isBrandWideHomepage('https://araku.in')).toBe(true);
+    expect(isBrandWideHomepage('https://brand.com/en-gb/')).toBe(true);
+    expect(isBrandWideHomepage('https://brand.com/stores/indiranagar')).toBe(false);
+    expect(isBrandWideHomepage(null)).toBe(false);
   });
 });

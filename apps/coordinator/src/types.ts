@@ -24,6 +24,8 @@ export type PlannerStop = {
     wheelchairAccessibleRestroom: boolean | null;
     wheelchairAccessibleSeating: boolean | null;
   } | null;
+  /** True when the Places website is a brand-wide homepage rather than a branch-specific page. */
+  websiteIsBrandWide?: boolean;
   /** When true, the user provided a website URL directly instead of using Places search. */
   useOfficialWebsite: boolean;
 };
@@ -62,6 +64,11 @@ export type StopEmailDraft = {
   body: string;
   /** Opt-in: include doorway width/requirements. Defaults to false. */
   includeRequirements: boolean;
+  /**
+   * The last auto-generated body. When `body` differs from it, the visitor edited the text by
+   * hand and automatic reconciliation must never overwrite it.
+   */
+  generatedBody?: string;
 };
 
 /**
@@ -127,5 +134,7 @@ export type RequirementDraft = {
   value?: number;
   feature?: 'present' | 'grab_rails';
   text?: string;
+  /** Structured facility tag for lift / parking / ramp needs. Free-text notes never carry one. */
+  facility?: 'lift' | 'parking' | 'ramp';
   enabled: boolean;
 };

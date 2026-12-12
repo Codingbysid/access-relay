@@ -276,6 +276,7 @@ describe('VenueEvidenceRecord validation', () => {
       'accessible_toilet',
       'toilet_grab_rails',
       'lift_state',
+      'lift_present',
       'accessible_parking',
       'ramp_access',
     ]);

@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
 import type { PlaceResult } from '../../lib/places-api.js';
-import { getPlaceDetails, searchPlaces } from '../../lib/places-api.js';
+import { areaForSearch, CURRENT_LOCATION_AREA, getPlaceDetails, searchPlaces, type SearchLocation } from '../../lib/places-api.js';
 import { placesAttributionNote } from '../../lib/places-evidence.js';
 import type { PlannerStop } from '../../types.js';
 
 type Props = {
   area: string;
+  /** Approximate coordinates when the visitor shared their location. */
+  location?: SearchLocation | null;
   stops: PlannerStop[];
   onStopsChange: (stops: PlannerStop[]) => void;
   onNext: () => void;
@@ -30,8 +32,8 @@ function newStop(overrides: Partial<PlannerStop>): PlannerStop {
   };
 }
 
-export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }: Props) {
-  const [query, setQuery] = useState(area);
+export function Step2StopBuilder({ area, location = null, stops, onStopsChange, onNext, onBack }: Props) {
+  const [query, setQuery] = useState(location || area === CURRENT_LOCATION_AREA ? '' : area);
   const [searchState, setSearchState] = useState<SearchState>({ status: 'idle' });
   const [addMode, setAddMode] = useState<AddMode>('search');
   const [websiteUrl, setWebsiteUrl] = useState('');
@@ -48,7 +50,10 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
     abortRef.current = abort;
     setSearchState({ status: 'loading' });
 
-    const result = await searchPlaces(q, abort.signal);
+    const result = await searchPlaces(q, abort.signal, {
+      area: areaForSearch(area, location),
+      location,
+    });
     if (abort.signal.aborted) return;
 
     if (!result.ok) {
@@ -86,6 +91,7 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
         address: merged.formattedAddress ?? place.formattedAddress ?? undefined,
         placeId: merged.placeId,
         officialWebsiteUrl: merged.websiteUri ?? undefined,
+        websiteIsBrandWide: merged.websiteUri ? merged.websiteIsBrandWide : undefined,
         googleMapsUri: merged.googleMapsUri ?? undefined,
         openingHours: merged.regularOpeningHours?.weekdayDescriptions,
         accessibilityOptions: merged.accessibilityOptions,
@@ -149,7 +155,8 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
         <p className="eyebrow">Step 2 of 6</p>
         <h1 className="step-panel__headline">Build your itinerary</h1>
         <p className="step-panel__lede">
-          Search for venues near <strong>{area}</strong> or enter an official venue website directly.
+          Search for venues {location || area === CURRENT_LOCATION_AREA ? <strong>near your location</strong> : <>near <strong>{area}</strong></>}{' '}
+          or enter an official venue website directly.
           Add up to 8 stops and reorder them as you like.
         </p>
 
@@ -247,6 +254,11 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
                           </span>
                           {place.formattedAddress ? (
                             <span className="search-result-address">{place.formattedAddress}</span>
+                          ) : null}
+                          {place.websiteUri && place.websiteIsBrandWide ? (
+                            <span className="search-result-warning">
+                              This is a brand-wide homepage, not necessarily this branch&rsquo;s page.
+                            </span>
                           ) : null}
                           {place.websiteUri ? (
                             <a
@@ -358,14 +370,22 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
                       <span className="added-stop-address">{stop.address}</span>
                     ) : null}
                     {stop.officialWebsiteUrl ? (
-                      <a
-                        className="added-stop-website"
-                        href={stop.officialWebsiteUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                      >
-                        {stop.officialWebsiteUrl}
-                      </a>
+                      <>
+                        <a
+                          className="added-stop-website"
+                          href={stop.officialWebsiteUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        >
+                          {stop.officialWebsiteUrl}
+                        </a>
+                        {stop.websiteIsBrandWide ? (
+                          <span className="search-result-warning">
+                            Brand-wide homepage: findings may describe the organisation, not this
+                            branch. Use the branch&rsquo;s own accessibility page if you can.
+                          </span>
+                        ) : null}
+                      </>
                     ) : (
                       <span className="added-stop-no-website">No official website found</span>
                     )}

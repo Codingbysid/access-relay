@@ -4,8 +4,11 @@ import {
   discoverSameOriginAccessLinks,
   htmlToPlainText,
   isBlockedIpAddress,
+  pinnedFetch,
   safeFetchText,
 } from './ssrf.js';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { ApiError } from '../errors.js';
 
 describe('isBlockedIpAddress', () => {
@@ -124,5 +127,75 @@ describe('html helpers', () => {
     );
     expect(links.every((l) => l.startsWith('https://museum.example/'))).toBe(true);
     expect(links.some((l) => l.includes('evil.example'))).toBe(false);
+  });
+});
+
+describe('safeFetchText body-read deadline', () => {
+  it('keeps the deadline armed until the body is fully read (slow-body attack)', async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('<html>partial'));
+          // Never closes on its own; only the deadline can end this read.
+          init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted')));
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    });
+
+    const started = Date.now();
+    await expect(
+      safeFetchText('https://slow.example/', {
+        timeoutMs: 80,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        resolveHostname: async () => ['203.0.113.10'],
+      }),
+    ).rejects.toMatchObject({ details: { code: 'SSRF_BODY_TIMEOUT' } });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('honours an outer abort signal while reading the body', async () => {
+    const outer = new AbortController();
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted')));
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    });
+    const pending = safeFetchText('https://slow.example/', {
+      timeoutMs: 10_000,
+      signal: outer.signal,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      resolveHostname: async () => ['203.0.113.10'],
+    });
+    setTimeout(() => outer.abort(new Error('cancelled')), 30);
+    await expect(pending).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('pinnedFetch (DNS rebinding defence)', () => {
+  it('connects to the validated address and never re-resolves the hostname', async () => {
+    const seenHosts: Array<string | undefined> = [];
+    const server = http.createServer((req, res) => {
+      seenHosts.push(req.headers.host);
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<p>pinned ok</p>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      // "rebind.invalid" cannot be resolved by DNS; only the pinned IP can make this connect.
+      const response = await pinnedFetch(['127.0.0.1'])(`http://rebind.invalid:${port}/page`, {
+        method: 'GET',
+        redirect: 'manual',
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('<p>pinned ok</p>');
+      expect(seenHosts[0]).toBe(`rebind.invalid:${port}`);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

@@ -20,6 +20,8 @@ export type PlaceResult = {
   regularOpeningHours: { weekdayDescriptions?: string[] } | null;
   utcOffsetMinutes: number | null;
   accessibilityOptions: PlaceAccessibilityOptions | null;
+  /** The listed website is a brand-wide homepage, not necessarily this branch's page. */
+  websiteIsBrandWide: boolean;
 };
 
 export type PlacesAttribution = {
@@ -74,6 +76,7 @@ function coercePlaceResult(raw: unknown): PlaceResult | null {
     googleMapsUri: typeof p['googleMapsUri'] === 'string' ? p['googleMapsUri'] : null,
     regularOpeningHours,
     utcOffsetMinutes: typeof p['utcOffsetMinutes'] === 'number' ? p['utcOffsetMinutes'] : null,
+    websiteIsBrandWide: p['websiteIsBrandWide'] === true,
     accessibilityOptions:
       p['accessibilityOptions'] && typeof p['accessibilityOptions'] === 'object'
         ? (p['accessibilityOptions'] as PlaceAccessibilityOptions)
@@ -102,16 +105,49 @@ function parseAttribution(rawAttr: unknown): PlacesAttribution {
     : { provider: 'Unknown', termsOfServiceUrl: '', note: '' };
 }
 
+/** Where to look. Coordinates are rounded to ~1 km before leaving the browser. */
+export type SearchLocation = { lat: number; lng: number };
+
+export type PlacesSearchContext = {
+  area?: string;
+  location?: SearchLocation | null;
+};
+
+/** Placeholder shown in the area field after geolocation; it is not a place name. */
+export const CURRENT_LOCATION_AREA = 'Using your current location';
+
+/** The free-text area to send as search context, or undefined when it adds nothing. */
+export function areaForSearch(area: string, location: SearchLocation | null | undefined): string | undefined {
+  if (location) return undefined;
+  const trimmed = area.trim();
+  return !trimmed || trimmed === CURRENT_LOCATION_AREA ? undefined : trimmed;
+}
+
+export function roundCoordinate(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function buildSearchRequestBody(query: string, context: PlacesSearchContext = {}): Record<string, unknown> {
+  const body: Record<string, unknown> = { query, maxResults: 8 };
+  const area = context.area?.trim();
+  if (area) body['area'] = area;
+  if (context.location) {
+    body['location'] = { lat: roundCoordinate(context.location.lat), lng: roundCoordinate(context.location.lng) };
+  }
+  return body;
+}
+
 export async function searchPlaces(
   query: string,
   signal?: AbortSignal,
+  context: PlacesSearchContext = {},
 ): Promise<PlacesSearchResponse> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}/api/v1/places/search`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, maxResults: 8 }),
+      body: JSON.stringify(buildSearchRequestBody(query, context)),
       signal,
     });
   } catch (err) {

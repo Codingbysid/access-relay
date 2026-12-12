@@ -1,12 +1,15 @@
 import { useState } from 'react';
+import type { SavedOuting } from '../../types.js';
 
 type Props = {
   area: string;
   onAreaChange: (area: string) => void;
   onNext: () => void;
+  savedOutings?: SavedOuting[];
+  onRestore?: (outing: SavedOuting) => void;
 };
 
-export function Step1Welcome({ area, onAreaChange, onNext }: Props) {
+export function Step1Welcome({ area, onAreaChange, onNext, savedOutings = [], onRestore }: Props) {
   const [geoStatus, setGeoStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [geoError, setGeoError] = useState<string | null>(null);
 
@@ -18,11 +21,8 @@ export function Step1Welcome({ area, onAreaChange, onNext }: Props) {
     setGeoStatus('loading');
     setGeoError(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        // Reverse-geocode not available without an API key; fill coordinates as fallback text.
-        const lat = pos.coords.latitude.toFixed(4);
-        const lng = pos.coords.longitude.toFixed(4);
-        onAreaChange(`Near ${lat}, ${lng}`);
+      () => {
+        onAreaChange('Using your current location');
         setGeoStatus('idle');
       },
       (err) => {
@@ -48,6 +48,31 @@ export function Step1Welcome({ area, onAreaChange, onNext }: Props) {
           Enter a city, neighbourhood, or address to start building your accessible itinerary.
           Your requirements stay private in this browser.
         </p>
+
+        {savedOutings.length > 0 && onRestore ? (
+          <div className="resume-outings" aria-label="Resume saved outing">
+            <h2 className="resume-outings__heading">Resume saved outing</h2>
+            <ul className="saved-outings-list">
+              {savedOutings.map((outing) => (
+                <li key={outing.id} className="saved-outing-item">
+                  <div className="saved-outing-info">
+                    <span className="stop-name">{outing.area}</span>
+                    <span className="stop-sub">
+                      {outing.stops.map((s) => s.label).join(', ')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-primary btn-sm"
+                    onClick={() => onRestore(outing)}
+                  >
+                    Resume saved outing
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         <div className="field step-panel__field">
           <label htmlFor="area-input" className="field-label">

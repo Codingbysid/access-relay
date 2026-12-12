@@ -8,6 +8,7 @@ export {
 
 export {
   EVIDENCE_REASON_CODES,
+  evaluateBooleanProperty,
   evaluateEvidence,
   type EvidenceAssessment,
   type EvidenceCheck,

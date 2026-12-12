@@ -22,6 +22,14 @@ export const DEFAULT_REQUIREMENT_DRAFTS: RequirementDraft[] = [
   },
 ];
 
+const TZ_ALIASES: Record<string, string> = {
+  'Asia/Calcutta': 'Asia/Kolkata',
+};
+
+export function canonicalTimeZone(zone: string): string {
+  return TZ_ALIASES[zone] ?? zone;
+}
+
 const BASE_TIME_ZONES = [
   'UTC',
   'Europe/London',
@@ -34,7 +42,7 @@ const BASE_TIME_ZONES = [
 export function getCommonTimeZones(): string[] {
   const zones: string[] = [...BASE_TIME_ZONES];
   try {
-    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const localZone = canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
     if (localZone && isValidTimeZone(localZone) && !zones.includes(localZone)) {
       zones.push(localZone);
     }

@@ -261,24 +261,39 @@ export function htmlToPlainText(html: string): string {
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
+    .replace(/&nbsp;|&#160;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
+    .replace(/&quot;|&#34;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&rsquo;|&#8217;|&lsquo;|&#8216;/gi, "'")
+    .replace(/&rdquo;|&#8221;|&ldquo;|&#8220;/gi, '"')
+    .replace(/&ndash;|&#8211;|&mdash;|&#8212;/gi, '-')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function accessLinkScore(href: string, raw: string): number {
+  const s = `${href} ${raw}`.toLowerCase();
+  if (/accessib/.test(s)) return 100;
+  if (/wheelchair|disability/.test(s)) return 80;
+  if (/visit|plan[-_\s]?your[-_\s]?visit/.test(s)) return 60;
+  if (/faq/.test(s)) return 40;
+  if (/contact/.test(s)) return 30;
+  if (/facilit|visitor/.test(s)) return 20;
+  return 10;
 }
 
 export function discoverSameOriginAccessLinks(
   html: string,
   baseUrl: string,
-  limit = 3,
+  limit = 5,
 ): string[] {
   const base = assertPublicHttpUrl(baseUrl);
   const hrefRe = /href\s*=\s*["']([^"']+)["']/gi;
   const keywords = /accessib|visit|plan[-_\s]?your[-_\s]?visit|facilit|faq|contact|visitor|disability|wheelchair/i;
-  const found: string[] = [];
+  const scored: Array<{ href: string; score: number }> = [];
   const seen = new Set<string>();
   let match: RegExpExecArray | null;
   while ((match = hrefRe.exec(html)) !== null) {
@@ -295,8 +310,8 @@ export function discoverSameOriginAccessLinks(
     const href = absolute.href;
     if (seen.has(href)) continue;
     seen.add(href);
-    found.push(href);
-    if (found.length >= limit) break;
+    scored.push({ href, score: accessLinkScore(href, raw) });
   }
-  return found;
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((item) => item.href);
 }

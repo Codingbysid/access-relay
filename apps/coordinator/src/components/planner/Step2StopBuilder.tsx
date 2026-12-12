@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { PlaceResult } from '../../lib/places-api.js';
 import { getPlaceDetails, searchPlaces } from '../../lib/places-api.js';
+import { placesAttributionNote } from '../../lib/places-evidence.js';
 import type { PlannerStop } from '../../types.js';
 
 type Props = {
@@ -288,7 +289,7 @@ export function Step2StopBuilder({ area, stops, onStopsChange, onNext, onBack }:
                   >
                     {searchState.attribution.provider}
                   </a>
-                  . {searchState.attribution.note}
+                  . {placesAttributionNote(searchState.attribution.note)}
                 </p>
               </div>
             ) : null}

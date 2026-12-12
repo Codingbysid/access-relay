@@ -54,10 +54,18 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-top: 96px;
+}
+
 *:focus-visible {
   outline: 2px solid var(--brand-primary);
   outline-offset: 2px;
   box-shadow: var(--focus-ring);
+}
+
+a, button, input, select, textarea {
+  scroll-margin-top: 96px;
 }
 
 body {
@@ -204,7 +212,8 @@ button {
   font-weight: 600;
   border-radius: var(--radius-sm);
   padding: 0.55rem 1rem;
-  min-height: 2.45rem;
+  min-height: 44px;
+  min-width: 44px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;

@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
-import { evaluateEvidence, type EvidenceAssessment } from '@accessrelay/access-engine';
-import type { VenueEvidenceRecord } from '@accessrelay/contracts';
+import { useEffect, useRef, useState } from 'react';
+import { evaluateEvidence, type EvidenceAssessment, type EvidenceCheck } from '@accessrelay/access-engine';
+import type { EvidenceClaim, VenueEvidenceRecord } from '@accessrelay/contracts';
+import { hoursForVisitDay, visitOutsidePublishedHours } from '../../lib/opening-hours.js';
+import { mergePlacesClaims } from '../../lib/places-evidence.js';
 import { buildEvidenceRecord, type ResearchApiResult } from '../../lib/research-api.js';
 import { researchThroughPlanner, type ResearchPath } from '../../lib/planner-runtime.js';
 import { buildProfile } from '../../lib/profile.js';
-import type { AccessNeedLevel, PlannerNeed, PlannerStop, RequirementDraft, StopVisit } from '../../types.js';
+import type { PlannerNeed, PlannerStop, RequirementDraft, StopVisit } from '../../types.js';
 import { StatusBadge } from '../StatusBadge.js';
 
 type Props = {
@@ -21,7 +23,7 @@ type Props = {
 
 export type StopResult =
   | { status: 'idle' }
-  | { status: 'loading' }
+  | { status: 'loading'; startedAt: string }
   | {
       status: 'success';
       record: VenueEvidenceRecord;
@@ -32,10 +34,10 @@ export type StopResult =
       extractionMode: string;
       retrievedAt: string;
       researchPath: ResearchPath;
+      emailDomainMatchesWebsite: boolean | null;
     }
   | { status: 'error'; error: string };
 
-// Map PlannerNeed to RequirementDraft for profile building
 function needToRequirementDraft(need: PlannerNeed): RequirementDraft | null {
   const enabled = need.level !== 'unknown';
   const required = need.level === 'required';
@@ -84,7 +86,6 @@ function buildProfileForStop(needs: PlannerNeed[], stopVisit: StopVisit) {
   return buildProfile(drafts, stopVisit);
 }
 
-// Determine overall status across stops for Next button
 function overallResearchStatus(
   stops: PlannerStop[],
   results: Record<string, StopResult>,
@@ -98,6 +99,92 @@ function overallResearchStatus(
   return 'idle';
 }
 
+async function mapPool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (item === undefined) return;
+      await fn(item);
+    }
+  });
+  await Promise.all(workers);
+}
+
+function needLabel(need: PlannerNeed): string {
+  switch (need.kind) {
+    case 'step_free':
+      return 'Step-free access';
+    case 'min_clear_width_cm':
+      return need.value ? `Doorway ${need.value} cm` : 'Doorway width';
+    case 'toilet':
+      return need.feature === 'grab_rails' ? 'Toilet grab rails' : 'Accessible toilet';
+    case 'lift':
+      return 'Lift access';
+    case 'parking':
+      return 'Accessible parking';
+    case 'ramp':
+      return 'Ramp access';
+    case 'unassessed':
+      return 'Other access needs';
+    default:
+      return 'Need';
+  }
+}
+
+function reasonPlainEnglish(check: EvidenceCheck | undefined, need: PlannerNeed): string {
+  if (!check) return 'Not assessed.';
+  switch (check.reasonCode) {
+    case 'SUPPORTED':
+      return 'Published information supports this requirement.';
+    case 'LISTING_FLAG_ONLY':
+      return 'Google Places listing is a broad flag only — not a measured confirmation.';
+    case 'LISTING_REPORTS_UNAVAILABLE':
+      return 'Google Places listing reports this is not wheelchair accessible — verify before visiting.';
+    case 'MISSING_EVIDENCE':
+      return 'Researched — no published information found for this requirement.';
+    case 'CONFLICTING_FACTS':
+      return 'Published sources disagree; confirmation is needed.';
+    case 'WIDTH_BELOW_REQUIREMENT':
+      return `Published clear width is below the ${need.value ?? ''} cm you asked for.`;
+    case 'STEP_PRESENT':
+      return 'Published information indicates a step or that the entrance is not step-free.';
+    case 'FACILITY_UNAVAILABLE':
+      return 'Published information indicates this facility is not available.';
+    case 'UNSUPPORTED_REQUIREMENT':
+      return 'This note is kept for your checklist and is not automatically assessed.';
+    default:
+      return 'Needs confirmation.';
+  }
+}
+
+function ResearchTimer({ startedAt }: { startedAt: string }) {
+  const [seconds, setSeconds] = useState(() =>
+    Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000)),
+  );
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setSeconds(Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+  const stage =
+    seconds < 4 ? 'Fetching official website…' : 'Checking published access facts…';
+  return (
+    <div className="research-loading" role="status" aria-live="polite">
+      <span className="status-dot status-dot--busy" aria-hidden="true" />
+      <span>
+        {stage} ({seconds}s)
+      </span>
+    </div>
+  );
+}
+
+function sourceBadge(claim: EvidenceClaim | undefined): string {
+  if (!claim) return '';
+  return claim.sourceType === 'google_places' ? 'Google Places listing' : 'Official website';
+}
+
 export function Step4ConsentResearch({
   stops,
   stopVisits,
@@ -108,121 +195,36 @@ export function Step4ConsentResearch({
   onBack,
   onProtocolOpen,
 }: Props) {
-  const [consentGiven, setConsentGiven] = useState(false);
+  const [consentGiven, setConsentGiven] = useState(
+    () => Object.values(researchResults).some((r) => r.status === 'success' || r.status === 'error'),
+  );
   const [consentDenied, setConsentDenied] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const resultsRef = useRef(researchResults);
+  resultsRef.current = researchResults;
 
   const stopsWithWebsite = stops.filter((s) => s.officialWebsiteUrl);
   const stopsWithoutWebsite = stops.filter((s) => !s.officialWebsiteUrl);
   const researchStatus = overallResearchStatus(stops, researchResults);
   const canContinue = researchStatus === 'done' || researchStatus === 'partial';
 
-  async function runResearch() {
-    abortRef.current?.abort();
-    const abort = new AbortController();
-    abortRef.current = abort;
-
-    // Reset to loading
-    const initial: Record<string, StopResult> = {};
-    for (const stop of stopsWithWebsite) {
-      initial[stop.id] = { status: 'loading' };
-    }
-    onResultsChange({ ...researchResults, ...initial });
-
-    // Run each stop in sequence to avoid overloading, preserve partial successes
-    const updated: Record<string, StopResult> = { ...researchResults, ...initial };
-
-    for (const stop of stopsWithWebsite) {
-      if (abort.signal.aborted) break;
-      const stopVisit = stopVisits[stops.indexOf(stop)];
-      if (!stop.officialWebsiteUrl) continue;
-
-      const researched = await researchThroughPlanner(
-        {
-          officialWebsiteUrl: stop.officialWebsiteUrl,
-          placeId: stop.placeId,
-          venueName: stop.label,
-          visitDate: stopVisit?.date,
-        },
-        abort.signal,
-      );
-      const response = researched.response;
-
-      if (abort.signal.aborted) break;
-
-      if (!response.ok) {
-        updated[stop.id] = { status: 'error', error: response.error };
-        onResultsChange({ ...updated });
-        continue;
-      }
-
-      const result: ResearchApiResult = response.result;
-      const record = buildEvidenceRecord(stop, result);
-
-      const visitForStop = stopVisit ?? stopVisits[0];
-      let assessment: EvidenceAssessment;
-      if (visitForStop) {
-        const profile = buildProfileForStop(needs, visitForStop);
-        const evaluationTime = new Date().toISOString();
-        assessment = evaluateEvidence(record, profile, evaluationTime);
-      } else {
-        // Fallback: empty profile
-        assessment = {
-          venueId: stop.label,
-          evaluatedAt: new Date().toISOString(),
-          status: 'unknown',
-          checks: [],
-          caveats: ['No visit window available for evaluation.'],
-        };
-      }
-
-      updated[stop.id] = {
-        status: 'success',
-        record,
-        assessment,
-        contactEmail: result.contactEmail,
-        contactPageUrl: result.contactPageUrl,
-        warnings: result.warnings,
-        extractionMode: result.extractionMode,
-        retrievedAt: result.pagesFetched[0]?.retrievedAt ?? new Date().toISOString(),
-        researchPath: researched.path,
-      };
-      onResultsChange({ ...updated });
-    }
-  }
-
-  function retryStop(stop: PlannerStop) {
-    const updated = { ...researchResults };
-    delete updated[stop.id];
-    onResultsChange(updated);
-    // Re-run just this stop
-    const idx = stopsWithWebsite.indexOf(stop);
-    if (idx >= 0) {
-      void runSingleStop(stop, updated);
-    }
-  }
-
-  async function runSingleStop(stop: PlannerStop, base: Record<string, StopResult>) {
-    if (!stop.officialWebsiteUrl) return;
-    const updated = { ...base, [stop.id]: { status: 'loading' as const } };
-    onResultsChange(updated);
-
+  async function researchOneStop(stop: PlannerStop, abort: AbortController): Promise<StopResult> {
+    if (!stop.officialWebsiteUrl) return { status: 'error', error: 'No official website.' };
     const stopVisit = stopVisits[stops.indexOf(stop)];
-    const researched = await researchThroughPlanner({
-      officialWebsiteUrl: stop.officialWebsiteUrl,
-      placeId: stop.placeId,
-      venueName: stop.label,
-      visitDate: stopVisit?.date,
-    });
+    const researched = await researchThroughPlanner(
+      {
+        officialWebsiteUrl: stop.officialWebsiteUrl,
+        placeId: stop.placeId,
+        venueName: stop.label,
+        visitDate: stopVisit?.date,
+      },
+      abort.signal,
+    );
     const response = researched.response;
+    if (!response.ok) return { status: 'error', error: response.error };
 
-    if (!response.ok) {
-      onResultsChange({ ...updated, [stop.id]: { status: 'error', error: response.error } });
-      return;
-    }
-
-    const result = response.result;
-    const record = buildEvidenceRecord(stop, result);
+    const result: ResearchApiResult = response.result;
+    const record = mergePlacesClaims(buildEvidenceRecord(stop, result), stop);
     const visitForStop = stopVisit ?? stopVisits[0];
     let assessment: EvidenceAssessment;
     if (visitForStop) {
@@ -234,23 +236,53 @@ export function Step4ConsentResearch({
         evaluatedAt: new Date().toISOString(),
         status: 'unknown',
         checks: [],
-        caveats: ['No visit window available.'],
+        caveats: ['No visit window available for evaluation.'],
       };
     }
 
+    return {
+      status: 'success',
+      record,
+      assessment,
+      contactEmail: result.contactEmail,
+      contactPageUrl: result.contactPageUrl,
+      warnings: result.warnings,
+      extractionMode: result.extractionMode,
+      retrievedAt: result.pagesFetched[0]?.retrievedAt ?? new Date().toISOString(),
+      researchPath: researched.path,
+      emailDomainMatchesWebsite: result.emailDomainMatchesWebsite ?? null,
+    };
+  }
+
+  async function runResearch() {
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const startedAt = new Date().toISOString();
+    const initial: Record<string, StopResult> = { ...resultsRef.current };
+    for (const stop of stopsWithWebsite) {
+      initial[stop.id] = { status: 'loading', startedAt };
+    }
+    onResultsChange(initial);
+
+    await mapPool(stopsWithWebsite, 2, async (stop) => {
+      if (abort.signal.aborted) return;
+      const next = await researchOneStop(stop, abort);
+      const merged = { ...resultsRef.current, [stop.id]: next };
+      resultsRef.current = merged;
+      onResultsChange(merged);
+    });
+  }
+
+  function retryStop(stop: PlannerStop) {
+    const abort = abortRef.current ?? new AbortController();
+    abortRef.current = abort;
     onResultsChange({
-      ...updated,
-      [stop.id]: {
-        status: 'success',
-        record,
-        assessment,
-        contactEmail: result.contactEmail,
-        contactPageUrl: result.contactPageUrl,
-        warnings: result.warnings,
-        extractionMode: result.extractionMode,
-        retrievedAt: result.pagesFetched[0]?.retrievedAt ?? new Date().toISOString(),
-        researchPath: researched.path,
-      },
+      ...resultsRef.current,
+      [stop.id]: { status: 'loading', startedAt: new Date().toISOString() },
+    });
+    void researchOneStop(stop, abort).then((next) => {
+      onResultsChange({ ...resultsRef.current, [stop.id]: next });
     });
   }
 
@@ -260,14 +292,12 @@ export function Step4ConsentResearch({
         <p className="eyebrow">Step 4 of 6</p>
         <h1 className="step-panel__headline">Consent &amp; research</h1>
         <p className="step-panel__lede">
-          AccessRelay will contact these venues&rsquo; official websites to look for published
+          AccessRelay will look at these venues&rsquo; official websites for published
           accessibility information. <strong>Zero personal measurements are sent.</strong>
         </p>
         <p className="sidebar-lede" role="note">
-          Ordinary venue websites are researched as <strong>public web sources</strong> by
-          AccessRelay. They are <strong>not</strong> running AccessRelay agents and have not
-          endorsed this tool. Agentic peer venues (demo publishers) remain available under{' '}
-          <code>?demo=1</code>.
+          Ordinary venue websites are researched as <strong>public web sources</strong>. They have
+          not endorsed this tool.
         </p>
 
         <p className="travel-notice" role="note">
@@ -278,7 +308,6 @@ export function Step4ConsentResearch({
           </span>
         </p>
 
-        {/* Consent panel */}
         {!consentGiven ? (
           <div className="consent-panel" aria-labelledby="consent-panel-heading">
             <h2 id="consent-panel-heading" className="consent-panel__heading">
@@ -354,12 +383,25 @@ export function Step4ConsentResearch({
           </div>
         ) : null}
 
-        {/* Research results */}
         {consentGiven ? (
           <div className="research-results">
             <ol className="research-stop-list" aria-label="Research results">
               {stops.map((stop, idx) => {
                 const result = researchResults[stop.id];
+                const visit = stopVisits[idx];
+                const hours = visit
+                  ? hoursForVisitDay(stop.openingHours, visit.date, visit.timeZone)
+                  : null;
+                const hoursConflict =
+                  visit &&
+                  visitOutsidePublishedHours(
+                    stop.openingHours,
+                    visit.date,
+                    visit.startTime,
+                    visit.endTime,
+                    visit.timeZone,
+                  );
+                const listingFalse = stop.accessibilityOptions?.wheelchairAccessibleEntrance === false;
 
                 return (
                   <li key={stop.id} className="research-stop-item">
@@ -372,24 +414,34 @@ export function Step4ConsentResearch({
                         {stop.address ? (
                           <span className="stop-sub">{stop.address}</span>
                         ) : null}
+                        {hours ? (
+                          <span className="stop-sub">
+                            Hours on your visit day: {hours}
+                            {hoursConflict ? ' — your times fall outside published hours.' : ''}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
+
+                    {listingFalse ? (
+                      <p className="listing-warning" role="alert">
+                        Google Places listing reports entrance is not wheelchair accessible — verify
+                        before visiting.
+                      </p>
+                    ) : null}
 
                     {!stop.officialWebsiteUrl ? (
                       <div className="research-stop-no-url">
                         <span className="badge badge--unknown">
                           <span aria-hidden="true" className="badge__icon">!</span>
-                          <span>Needs confirmation</span>
+                          <span>Not researched yet</span>
                         </span>
                         <span className="stop-sub">No official website — skipped</span>
                       </div>
                     ) : !result || result.status === 'idle' ? (
-                      <span className="stop-sub">Waiting…</span>
+                      <span className="stop-sub">Not researched yet</span>
                     ) : result.status === 'loading' ? (
-                      <div className="research-loading" role="status" aria-live="polite">
-                        <span className="status-dot status-dot--busy" aria-hidden="true" />
-                        <span>Researching {stop.label}…</span>
-                      </div>
+                      <ResearchTimer startedAt={result.startedAt} />
                     ) : result.status === 'error' ? (
                       <div className="research-error">
                         <span className="badge badge--conflicts">
@@ -423,7 +475,6 @@ export function Step4ConsentResearch({
                           </span>
                         </div>
 
-                        {/* Source links */}
                         <div className="research-sources">
                           <span className="stop-sub">
                             Retrieved:{' '}
@@ -443,58 +494,62 @@ export function Step4ConsentResearch({
                           ) : null}
                         </div>
 
-                        {/* Claims */}
-                        {result.record.claims.length > 0 ? (
-                          <ul className="claim-list" aria-label={`Claims for ${stop.label}`}>
-                            {result.record.claims.slice(0, 6).map((claim, ci) => (
-                              <li key={ci} className="claim-item">
-                                <span
-                                  className={`check-icon check-icon--${
-                                    claim.state === 'known' ? 'meets' : 'unknown'
-                                  }`}
-                                  aria-hidden="true"
-                                >
-                                  {claim.state === 'known' ? '✓' : '?'}
-                                </span>
-                                <div>
-                                  <span className="claim-property">{claim.property}</span>
-                                  {claim.supportingQuote ? (
-                                    <q className="claim-quote">{claim.supportingQuote.slice(0, 120)}</q>
+                        <ul className="need-breakdown" aria-label={`Per-need findings for ${stop.label}`}>
+                          {needs
+                            .filter((n) => n.level !== 'unknown')
+                            .map((need) => {
+                              const check = result.assessment.checks.find(
+                                (c) => c.requirementId === need.id,
+                              );
+                              const claim =
+                                check && check.claimIndices[0] !== undefined
+                                  ? result.record.claims[check.claimIndices[0]]
+                                  : undefined;
+                              const status = check?.status ?? 'unknown';
+                              const label =
+                                status === 'meets'
+                                  ? 'Meets'
+                                  : status === 'conflicts'
+                                    ? 'Conflicts'
+                                    : 'Needs confirmation';
+                              return (
+                                <li key={need.id} className={`need-breakdown__row need-breakdown__row--${status}`}>
+                                  <div className="need-breakdown__head">
+                                    <span className="need-breakdown__name">{needLabel(need)}</span>
+                                    <span className={`badge badge--${status}`}>
+                                      {label}
+                                    </span>
+                                  </div>
+                                  <p className="need-breakdown__reason">
+                                    {reasonPlainEnglish(check, need)}
+                                  </p>
+                                  {claim?.supportingQuote ? (
+                                    <q className="claim-quote">{claim.supportingQuote}</q>
                                   ) : null}
                                   <div className="claim-meta">
-                                    <span className="source-type-badge source-type-badge--sm">
-                                      {claim.sourceType}
-                                    </span>
-                                    {claim.observedOrPublishedAt ? (
-                                      <span className="stop-sub">
-                                        Published:{' '}
-                                        <time dateTime={claim.observedOrPublishedAt}>
-                                          {new Date(claim.observedOrPublishedAt).toLocaleDateString()}
-                                        </time>
+                                    {claim ? (
+                                      <span className="source-type-badge source-type-badge--sm">
+                                        {sourceBadge(claim)}
                                       </span>
                                     ) : (
-                                      <span className="stop-sub">
-                                        Retrieved:{' '}
-                                        <time dateTime={claim.retrievedAt}>
-                                          {new Date(claim.retrievedAt).toLocaleDateString()}
-                                        </time>
-                                      </span>
+                                      <span className="stop-sub">Researched — no published info found</span>
                                     )}
+                                    {claim?.sourceUrl ? (
+                                      <a
+                                        href={claim.sourceUrl}
+                                        target="_blank"
+                                        rel="noreferrer noopener"
+                                        className="source-link"
+                                      >
+                                        Source ↗
+                                      </a>
+                                    ) : null}
                                   </div>
-                                </div>
-                              </li>
-                            ))}
-                            {result.record.claims.length > 6 ? (
-                              <li className="stop-sub">
-                                …and {result.record.claims.length - 6} more claims
-                              </li>
-                            ) : null}
-                          </ul>
-                        ) : (
-                          <p className="stop-sub">No accessibility claims found on this website.</p>
-                        )}
+                                </li>
+                              );
+                            })}
+                        </ul>
 
-                        {/* Caveats */}
                         {result.assessment.caveats.length > 0 ? (
                           <ul className="caveats-list">
                             {result.assessment.caveats.map((c, ci) => (
@@ -505,7 +560,6 @@ export function Step4ConsentResearch({
                           </ul>
                         ) : null}
 
-                        {/* Warnings */}
                         {result.warnings.length > 0 ? (
                           <details className="research-warnings">
                             <summary>Research warnings ({result.warnings.length})</summary>
@@ -525,7 +579,6 @@ export function Step4ConsentResearch({
           </div>
         ) : null}
 
-        {/* Protocol Inspector secondary */}
         {consentGiven ? (
           <div className="privacy-footer-row">
             <p className="privacy-footer">
@@ -550,12 +603,12 @@ export function Step4ConsentResearch({
           <button
             type="button"
             className="btn-primary"
-            disabled={!canContinue && stopsWithWebsite.length > 0}
+            disabled={!canContinue && stopsWithWebsite.length > 0 && consentGiven}
             onClick={onNext}
           >
-            {canContinue || stopsWithWebsite.length === 0
-              ? 'Draft staff emails →'
-              : 'Waiting for research…'}
+            {consentGiven && researchStatus === 'loading'
+              ? 'Waiting for research…'
+              : 'Draft staff emails →'}
           </button>
         </div>
       </div>

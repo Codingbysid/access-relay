@@ -59,6 +59,7 @@ describe('EVIDENCE_REASON_CODES', () => {
     expect(EVIDENCE_REASON_CODES).toContain('STEP_PRESENT');
     expect(EVIDENCE_REASON_CODES).toContain('FACILITY_UNAVAILABLE');
     expect(EVIDENCE_REASON_CODES).toContain('UNSUPPORTED_REQUIREMENT');
+    expect(EVIDENCE_REASON_CODES).toContain('LISTING_REPORTS_UNAVAILABLE');
   });
 });
 
@@ -99,6 +100,26 @@ describe('step_free requirement', () => {
     );
     expect(result.status).toBe('conflicts');
     expect(result.checks[0]).toMatchObject({ status: 'conflicts', reasonCode: 'STEP_PRESENT' });
+  });
+
+  it('conflicts when Google Places listing reports entrance is not wheelchair accessible', () => {
+    const result = evaluateEvidence(
+      record([baseClaim({
+        property: 'step_free_entrance',
+        value: false,
+        sourceType: 'google_places',
+        verificationState: 'listing_flag',
+        supportingQuote: '',
+      })]),
+      profile([stepFreeReq]),
+      EVAL_TIME,
+    );
+    expect(result.status).toBe('conflicts');
+    expect(result.checks[0]).toMatchObject({
+      status: 'conflicts',
+      reasonCode: 'LISTING_REPORTS_UNAVAILABLE',
+    });
+    expect(result.caveats.some((c) => /Google Places listing reports/i.test(c))).toBe(true);
   });
 
   it('is unknown (LISTING_FLAG_ONLY) when only google_places listing flag says wheelchair accessible', () => {

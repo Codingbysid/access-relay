@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { isValidCalendarDate, isValidTimeZone } from '../../lib/zoned-time.js';
-import { COMMON_TIME_ZONES, todayLocalDate } from '../../lib/profile.js';
+import { COMMON_TIME_ZONES, canonicalTimeZone, todayLocalDate } from '../../lib/profile.js';
 import type { AccessNeedLevel, PlannerNeed, PlannerStop, StopVisit } from '../../types.js';
 
 type Props = {
@@ -19,13 +19,16 @@ const NEED_LABELS: Record<PlannerNeed['kind'], { label: string; hint?: string }>
   toilet: { label: 'Accessible toilet' },
   lift: {
     label: 'Lift access',
-    hint: 'Lift to reach upper floors — will appear as Needs confirmation',
+    hint: 'Checked against official venue pages and listings when published',
   },
   parking: {
     label: 'Accessible parking',
-    hint: 'Blue Badge or equivalent — will appear as Needs confirmation',
+    hint: 'Checked against official venue pages and listings when published',
   },
-  ramp: { label: 'Ramp access', hint: 'Will appear as Needs confirmation' },
+  ramp: {
+    label: 'Ramp access',
+    hint: 'Checked against official venue pages and listings when published',
+  },
   unassessed: { label: 'Other / free text', hint: 'Noted but not automatically assessed' },
 };
 
@@ -74,7 +77,10 @@ export function Step3DatesNeeds({
   }
 
   const timeZoneOptions = (zone: string) => {
-    return COMMON_TIME_ZONES.includes(zone) ? COMMON_TIME_ZONES : [...COMMON_TIME_ZONES, zone];
+    const canonical = canonicalTimeZone(zone);
+    return COMMON_TIME_ZONES.includes(canonical)
+      ? COMMON_TIME_ZONES
+      : [...COMMON_TIME_ZONES, canonical];
   };
 
   const canContinue = !anyVisitError;
@@ -112,13 +118,12 @@ export function Step3DatesNeeds({
                 <label htmlFor={`date-${stop.id}`}>Date</label>
                 <input
                   id={`date-${stop.id}`}
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="YYYY-MM-DD"
+                  type="date"
                   value={visit.date}
                   min={todayLocalDate()}
                   onChange={(e) => updateVisit(stop.id, { date: e.target.value })}
                   aria-invalid={Boolean(visitError)}
+                  aria-describedby={visitError ? `visit-error-${stop.id}` : undefined}
                 />
               </div>
 
@@ -189,7 +194,11 @@ export function Step3DatesNeeds({
               return (
                 <div key={need.id} className="need-row">
                   <div className="need-row__label">
-                    <span className="need-row__name">{meta.label}</span>
+                    <span className="need-row__name">
+                      {need.kind === 'toilet' && need.feature === 'grab_rails'
+                        ? 'Toilet grab rails'
+                        : meta.label}
+                    </span>
                     {meta.hint ? (
                       <span className="need-row__hint">{meta.hint}</span>
                     ) : null}
@@ -213,7 +222,11 @@ export function Step3DatesNeeds({
                       </div>
                     ) : null}
                   </div>
-                  <div className="need-level-group" role="group" aria-label={`Level for ${meta.label}`}>
+                  <div
+                    className="need-level-group"
+                    role="group"
+                    aria-label={`Level for ${need.kind === 'toilet' && need.feature === 'grab_rails' ? 'Toilet grab rails' : meta.label}`}
+                  >
                     {LEVEL_OPTIONS.map((opt) => (
                       <label
                         key={opt.value}

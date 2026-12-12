@@ -7,8 +7,9 @@
  * Only public venue identifiers are sent to the research API.
  */
 import { useMemo, useState } from 'react';
-import type { AccessNeedLevel, PlannerNeed, PlannerStop, SavedOuting, StopEmailDraft, StopVisit } from '../../types.js';
-import { todayLocalDate, COMMON_TIME_ZONES } from '../../lib/profile.js';
+import type { PlannerNeed, PlannerStop, StopEmailDraft, StopVisit } from '../../types.js';
+import { canonicalTimeZone, todayLocalDate, COMMON_TIME_ZONES } from '../../lib/profile.js';
+import { loadSavedOutings } from '../../lib/saved-outings.js';
 import { Step1Welcome } from './Step1Welcome.js';
 import { Step2StopBuilder } from './Step2StopBuilder.js';
 import { Step3DatesNeeds } from './Step3DatesNeeds.js';
@@ -37,8 +38,8 @@ function makeDefaultVisit(stopId: string): StopVisit {
     endTime: '12:00',
     timeZone: (() => {
       try {
-        const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        return local && COMMON_TIME_ZONES.includes(local) ? local : 'UTC';
+        const local = canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+        return (COMMON_TIME_ZONES as readonly string[]).includes(local) ? local : 'Asia/Kolkata';
       } catch {
         return 'UTC';
       }
@@ -70,7 +71,10 @@ export function PlannerApp() {
     setStopVisits((prev) => {
       const updated: StopVisit[] = next.map((stop) => {
         const existing = prev.find((v) => v.stopId === stop.id);
-        return existing ?? makeDefaultVisit(stop.id);
+        if (existing) return existing;
+        const created = makeDefaultVisit(stop.id);
+        const inherited = prev[0];
+        return inherited ? { ...created, date: inherited.date, timeZone: inherited.timeZone } : created;
       });
       return updated;
     });
@@ -100,8 +104,13 @@ export function PlannerApp() {
     if (area.trim()) done.add(1);
     if (stops.length > 0) done.add(2);
     if (stopVisits.length === stops.length && stops.length > 0) done.add(3);
+    if (Object.values(researchResults).some((r) => r.status === 'success' || r.status === 'error')) {
+      done.add(4);
+      done.add(5);
+      done.add(6);
+    }
     return done;
-  }, [area, stops, stopVisits]);
+  }, [area, stops, stopVisits, researchResults]);
 
   return (
     <div>
@@ -117,9 +126,7 @@ export function PlannerApp() {
             </span>
             <div>
               <span className="brand-title">AccessRelay</span>
-              <span className="brand-tagline">
-                Plan with access facts published by the venues themselves.
-              </span>
+              <span className="brand-tagline">Check venue accessibility before you go</span>
             </div>
           </div>
 
@@ -162,6 +169,16 @@ export function PlannerApp() {
             area={area}
             onAreaChange={setArea}
             onNext={() => setStep(2)}
+            savedOutings={loadSavedOutings()}
+            onRestore={(outing) => {
+              setArea(outing.area);
+              setStops(outing.stops);
+              setStopVisits(outing.stopVisits);
+              setNeeds(outing.needs);
+              setResearchResults((outing.researchResults ?? {}) as Record<string, StopResult>);
+              setEmailDrafts(outing.emailDrafts ?? []);
+              setStep(outing.researchResults && Object.keys(outing.researchResults).length > 0 ? 4 : 2);
+            }}
           />
         ) : step === 2 ? (
           <Step2StopBuilder
@@ -211,6 +228,15 @@ export function PlannerApp() {
             emailDrafts={emailDrafts}
             onBack={() => setStep(5)}
             onStartOver={handleStartOver}
+            onRestore={(outing) => {
+              setArea(outing.area);
+              setStops(outing.stops);
+              setStopVisits(outing.stopVisits);
+              setNeeds(outing.needs);
+              setResearchResults((outing.researchResults ?? {}) as Record<string, StopResult>);
+              setEmailDrafts(outing.emailDrafts ?? []);
+              setStep(4);
+            }}
           />
         )}
       </main>

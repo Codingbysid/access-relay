@@ -6,12 +6,13 @@ const RESEARCH_BODY = {
   pagesFetched: [
     { url: 'https://example-museum.test/', retrievedAt: '2026-12-11T00:00:00.000Z' },
   ],
-  claims: [],
-  contactEmail: null,
-  contactPageUrl: 'https://example-museum.test/contact',
-  extractionMode: 'ai_disabled',
-  warnings: [],
-};
+    claims: [],
+    contactEmail: 'hello@example-museum.test',
+    contactPageUrl: 'https://example-museum.test/contact',
+    extractionMode: 'ai_disabled',
+    warnings: [],
+    emailDomainMatchesWebsite: true,
+  };
 
 test.describe('real-venue planner', () => {
   test('starts empty and keeps website entry working when Places is unavailable', async ({ page }) => {
@@ -65,20 +66,21 @@ test.describe('real-venue planner', () => {
     await expect(page.getByText('Example Museum')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Set dates & needs →' }).click();
-    await page.getByLabel('Date').fill('2026-02-30');
-    await expect(page.getByText('Enter a valid date (YYYY-MM-DD).')).toBeVisible();
-    await page.getByLabel('Date').fill('2026-12-11');
-    await page.getByLabel('Departure time').fill('09:00');
-    await page.getByLabel('Arrival time').fill('10:00');
+    await expect(page.getByLabel('Date').first()).toHaveAttribute('type', 'date');
+    await expect(page.getByText('Toilet grab rails')).toBeVisible();
+    await page.getByLabel('Date').first().fill('2026-12-11');
+    await page.getByLabel('Departure time').first().fill('09:00');
+    await page.getByLabel('Arrival time').first().fill('10:00');
     await expect(page.getByText('End time must be after start time.')).toBeVisible();
-    await page.getByLabel('Arrival time').fill('10:00');
-    await page.getByLabel('Departure time').fill('12:00');
+    await page.getByLabel('Arrival time').first().fill('10:00');
+    await page.getByLabel('Departure time').first().fill('12:00');
 
     await page
       .getByRole('group', { name: 'Level for Clear doorway width' })
       .getByText('Required', { exact: true })
       .click();
     await page.getByLabel('Minimum clear width in cm').fill('85');
+    await page.locator('#unassessed-text').fill('Need level drop-off near entrance (CANARY_PRIVATE_85CM)');
     await page.getByRole('button', { name: 'Review & research →' }).click();
 
     let researchCalls = 0;
@@ -100,13 +102,25 @@ test.describe('real-venue planner', () => {
     await expect(page.getByText('Draft — not sent').first()).toBeVisible();
     const body = page.locator('textarea').first();
     await expect(body).not.toContainText('85 cm');
-    await page.getByLabel(/Include my access requirements/i).check();
+    await expect(body).not.toContainText('CANARY_PRIVATE_85CM');
+    await page.getByLabel(/Include my doorway width and personal access notes/i).check();
     await expect(body).toContainText('85 cm');
+    await expect(body).toContainText('CANARY_PRIVATE_85CM');
+    const occurrences = (await body.inputValue()).match(/85 cm/g) ?? [];
+    expect(occurrences).toHaveLength(1);
 
     await page.getByRole('button', { name: 'Save & export →' }).click();
     await page.getByRole('button', { name: 'Save to browser storage' }).click();
     const saved = page.getByRole('list', { name: 'Saved outings' });
     await expect(saved.getByText('London')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open / Restore' })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Resume saved outing' })).toBeVisible();
+    await page.getByRole('button', { name: 'Resume saved outing' }).click();
+    await expect(page.getByText('Deterministic fallback')).toBeVisible();
+    await page.getByRole('button', { name: 'Draft staff emails →' }).click();
+    await page.getByRole('button', { name: 'Save & export →' }).click();
     await page.getByRole('button', { name: /Delete saved outing/i }).click();
     await expect(page.getByRole('button', { name: /Delete saved outing/i })).toHaveCount(0);
   });
@@ -120,5 +134,17 @@ test.describe('real-venue planner', () => {
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
     );
     expect(overflow).toBe(true);
+    const sizes = await page.evaluate(() =>
+      [...document.querySelectorAll('button, a[href], [role="tab"]')]
+        .filter((el) => !el.classList.contains('skip-link'))
+        .map((el) => {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        return { w: r.width, h: r.height, visible: r.width > 0 && r.height > 0 };
+      }),
+    );
+    const visible = sizes.filter((s) => s.visible);
+    expect(visible.every((s) => s.w >= 24 && s.h >= 24)).toBe(true);
+    const primary = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox();
+    expect(primary && primary.height >= 44 && primary.width >= 44).toBeTruthy();
   });
 });

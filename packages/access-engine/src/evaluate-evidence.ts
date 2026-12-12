@@ -6,8 +6,9 @@
  * node/segment graphs from website statements.
  *
  * Key rules:
- * - listing_flag wheelchairAccessibleEntrance (google_places) + step_free req → unknown (needs confirmation)
+ * - listing_flag true (google_places) + step_free req → unknown (needs confirmation)
  *   unless there is also a grounded_quote / staff_confirmed claim.
+ * - listing_flag false (google_places) with no grounded override → conflicts (listing warning).
  * - Conflicting known grounded claims → unknown CONFLICTING_FACTS.
  * - grounded clear_width_cm below requirement → conflicts.
  * - Missing relevant claims → unknown.
@@ -28,6 +29,7 @@ import type {
 export const EVIDENCE_REASON_CODES = [
   'SUPPORTED',
   'LISTING_FLAG_ONLY',
+  'LISTING_REPORTS_UNAVAILABLE',
   'MISSING_EVIDENCE',
   'CONFLICTING_FACTS',
   'WIDTH_BELOW_REQUIREMENT',
@@ -91,8 +93,16 @@ function partitionClaims(indexed: IndexedClaim[]): {
   return { grounded, listingFlags };
 }
 
+function isAffirmativeValue(value: EvidenceClaim['value']): boolean {
+  return value === true || value === 'operational' || value === 'present';
+}
+
+function isNegativeValue(value: EvidenceClaim['value']): boolean {
+  return value === false || value === 'unavailable';
+}
+
 /** Build an EvidenceCheck for a boolean or presence property (step_free, accessible_toilet, toilet_grab_rails). */
-function evaluateBooleanProperty(
+export function evaluateBooleanProperty(
   requirementId: string,
   property: EvidenceProperty,
   conflictReasonCode: 'STEP_PRESENT' | 'FACILITY_UNAVAILABLE',
@@ -110,10 +120,9 @@ function evaluateBooleanProperty(
     };
   }
 
-  // Check for conflicting grounded values
   if (grounded.length > 0) {
-    const trueGrounded = grounded.filter(({ claim }) => claim.value === true);
-    const falseGrounded = grounded.filter(({ claim }) => claim.value === false);
+    const trueGrounded = grounded.filter(({ claim }) => isAffirmativeValue(claim.value));
+    const falseGrounded = grounded.filter(({ claim }) => isNegativeValue(claim.value));
 
     if (trueGrounded.length > 0 && falseGrounded.length > 0) {
       return {
@@ -134,6 +143,15 @@ function evaluateBooleanProperty(
     }
 
     if (trueGrounded.length > 0) {
+      const negativeListing = listingFlags.filter(({ claim }) => isNegativeValue(claim.value));
+      if (negativeListing.length > 0) {
+        return {
+          requirementId,
+          status: 'unknown',
+          reasonCode: 'CONFLICTING_FACTS',
+          claimIndices: [...trueGrounded, ...negativeListing].map(({ index }) => index),
+        };
+      }
       return {
         requirementId,
         status: 'meets',
@@ -143,8 +161,17 @@ function evaluateBooleanProperty(
     }
   }
 
-  // Only listing flags available → unknown (needs confirmation)
-  if (listingFlags.length > 0 && listingFlags.some(({ claim }) => claim.value === true)) {
+  const negativeListing = listingFlags.filter(({ claim }) => isNegativeValue(claim.value));
+  if (negativeListing.length > 0) {
+    return {
+      requirementId,
+      status: 'conflicts',
+      reasonCode: 'LISTING_REPORTS_UNAVAILABLE',
+      claimIndices: negativeListing.map(({ index }) => index),
+    };
+  }
+
+  if (listingFlags.length > 0 && listingFlags.some(({ claim }) => isAffirmativeValue(claim.value))) {
     return {
       requirementId,
       status: 'unknown',
@@ -272,12 +299,26 @@ export function evaluateEvidence(
         break;
       }
       case 'unassessed': {
-        check = {
-          requirementId: requirement.id,
-          status: 'unknown',
-          reasonCode: 'UNSUPPORTED_REQUIREMENT',
-          claimIndices: [],
-        };
+        const text = requirement.text.toLowerCase();
+        if (text.includes('lift')) {
+          check = evaluateBooleanProperty(requirement.id, 'lift_state', 'FACILITY_UNAVAILABLE', record);
+        } else if (text.includes('parking')) {
+          check = evaluateBooleanProperty(
+            requirement.id,
+            'accessible_parking',
+            'FACILITY_UNAVAILABLE',
+            record,
+          );
+        } else if (text.includes('ramp')) {
+          check = evaluateBooleanProperty(requirement.id, 'ramp_access', 'FACILITY_UNAVAILABLE', record);
+        } else {
+          check = {
+            requirementId: requirement.id,
+            status: 'unknown',
+            reasonCode: 'UNSUPPORTED_REQUIREMENT',
+            claimIndices: [],
+          };
+        }
         break;
       }
       default: {
@@ -301,9 +342,15 @@ export function evaluateEvidence(
   const hasMissing = checks.some((c) => c.reasonCode === 'MISSING_EVIDENCE');
   const hasConflicting = checks.some((c) => c.reasonCode === 'CONFLICTING_FACTS');
 
+  const hasListingUnavailable = checks.some((c) => c.reasonCode === 'LISTING_REPORTS_UNAVAILABLE');
   if (hasListingFlagOnly) {
     caveats.push(
       'Accessibility listing flags alone do not confirm step-free continuity, exact doorway dimensions, or live lift status. On-site or staff verification is recommended.',
+    );
+  }
+  if (hasListingUnavailable) {
+    caveats.push(
+      'Google Places listing reports this venue is not wheelchair accessible — verify before visiting.',
     );
   }
   if (hasMissing) {

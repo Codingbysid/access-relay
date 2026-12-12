@@ -64,7 +64,10 @@ export type StopEmailDraft = {
   includeRequirements: boolean;
 };
 
-/** Persisted outing in localStorage. Never includes measurements or personal data. */
+/**
+ * Persisted outing in localStorage.
+ * Saved locally in this browser only; never uploaded.
+ */
 export type SavedOuting = {
   id: string;
   savedAt: string;
@@ -72,6 +75,8 @@ export type SavedOuting = {
   stops: PlannerStop[];
   stopVisits: StopVisit[];
   needs: PlannerNeed[];
+  researchResults?: Record<string, unknown>;
+  emailDrafts?: StopEmailDraft[];
 };
 
 export type ItineraryStopPlan = {

@@ -36,6 +36,7 @@ export type ResearchApiResult = {
   contactPageUrl: string | null;
   extractionMode: 'gemini_grounded' | 'heuristic_only' | 'ai_disabled';
   warnings: string[];
+  emailDomainMatchesWebsite?: boolean | null;
 };
 
 export type ResearchOk = { ok: true; result: ResearchApiResult };

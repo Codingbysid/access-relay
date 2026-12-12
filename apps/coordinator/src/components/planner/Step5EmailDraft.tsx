@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { generateDraftForStop, generateEmailBody } from '../../lib/email-draft.js';
 import type { PlannerNeed, PlannerStop, StopEmailDraft } from '../../types.js';
 import type { StopResult } from './Step4ConsentResearch.js';
 import { StatusBadge } from '../StatusBadge.js';
@@ -14,88 +15,6 @@ type Props = {
 };
 
 type CopyState = 'idle' | 'copied';
-
-function formatNeedForEmail(need: PlannerNeed, includeMeasurements: boolean): string {
-  if (need.level === 'unknown') return '';
-  switch (need.kind) {
-    case 'step_free':
-      return 'Step-free access throughout (no steps or stairs on the route)';
-    case 'min_clear_width_cm':
-      return includeMeasurements && need.value
-        ? `Minimum clear doorway/corridor width of ${need.value} cm`
-        : 'Minimum clear doorway width (please confirm the clear opening)';
-    case 'toilet':
-      return need.feature === 'grab_rails'
-        ? 'Accessible toilet with grab rails'
-        : 'Accessible toilet';
-    case 'lift':
-      return 'Lift access to reach upper floors';
-    case 'parking':
-      return 'Accessible parking (Blue Badge or equivalent)';
-    case 'ramp':
-      return 'Ramp access as an alternative to steps';
-    case 'unassessed':
-      return need.text?.trim() ?? '';
-    default: {
-      const _exhaustive: never = need.kind;
-      void _exhaustive;
-      return '';
-    }
-  }
-}
-
-function generateEmailBody(
-  stop: PlannerStop,
-  result: Extract<StopResult, { status: 'success' }>,
-  needs: PlannerNeed[],
-  includeRequirements: boolean,
-): string {
-  const unknownOrConflict = result.assessment.checks.filter((c) => c.status !== 'meets');
-  const activeNeeds = needs.filter((n) => n.level !== 'unknown');
-
-  const lines: string[] = [
-    `Dear ${stop.label} team,`,
-    '',
-    'I am planning a visit to your venue and would like to confirm some accessibility information before my arrival.',
-    '',
-  ];
-
-  if (unknownOrConflict.length > 0) {
-    lines.push(
-      'The following accessibility features could not be confirmed from your published information:',
-      '',
-    );
-    for (const check of unknownOrConflict) {
-      const need = needs.find((n) => n.id === check.requirementId);
-      if (need) {
-        const desc = formatNeedForEmail(need, includeRequirements);
-        if (desc) lines.push(`• ${desc}`);
-      }
-    }
-    lines.push('');
-  }
-
-  if (includeRequirements && activeNeeds.length > 0) {
-    lines.push('For context, the access features I require are:', '');
-    for (const need of activeNeeds) {
-      const desc = formatNeedForEmail(need, true);
-      if (desc) lines.push(`• ${desc}`);
-    }
-    lines.push('');
-  }
-
-  lines.push(
-    'Could you please confirm whether these are available at your venue?',
-    '',
-    'Thank you for your assistance.',
-    '',
-    '---',
-    'Note: This enquiry was drafted using AccessRelay. This is a draft only — not sent automatically.',
-    'Please verify details before sending.',
-  );
-
-  return lines.join('\n');
-}
 
 export function Step5EmailDraft({
   stops,
@@ -115,22 +34,16 @@ export function Step5EmailDraft({
   });
 
   function getDraft(stopId: string): StopEmailDraft {
-    return emailDrafts.find((d) => d.stopId === stopId) ?? generateDraftForStop(stopId);
+    return emailDrafts.find((d) => d.stopId === stopId) ?? generateDraftForStopId(stopId);
   }
 
-  function generateDraftForStop(stopId: string): StopEmailDraft {
+  function generateDraftForStopId(stopId: string): StopEmailDraft {
     const stop = stops.find((s) => s.id === stopId);
     const result = researchResults[stopId];
     if (!stop || !result || result.status !== 'success') {
       return { stopId, to: '', subject: '', body: '', includeRequirements: false };
     }
-    return {
-      stopId,
-      to: result.contactEmail ?? '',
-      subject: `Accessibility enquiry – ${stop.label}`,
-      body: generateEmailBody(stop, result, needs, false),
-      includeRequirements: false,
-    };
+    return generateDraftForStop(stop, result, needs);
   }
 
   function updateDraft(stopId: string, patch: Partial<StopEmailDraft>) {
@@ -154,25 +67,14 @@ export function Step5EmailDraft({
     }
   }
 
-  function openMailto(stopId: string) {
-    const draft = getDraft(stopId);
-    const url =
-      `mailto:${encodeURIComponent(draft.to)}` +
-      `?subject=${encodeURIComponent(draft.subject)}` +
-      `&body=${encodeURIComponent(draft.body)}`;
-    window.open(url, '_blank');
-  }
-
   function handleIncludeRequirementsChange(stopId: string, include: boolean) {
     const stop = stops.find((s) => s.id === stopId);
     const result = researchResults[stopId];
     if (!stop || !result || result.status !== 'success') return;
-    const existing = getDraft(stopId);
     updateDraft(stopId, {
       includeRequirements: include,
       body: generateEmailBody(stop, result, needs, include),
     });
-    void existing; // suppress unused variable
   }
 
   if (needsEmailStops.length === 0) {
@@ -224,6 +126,7 @@ export function Step5EmailDraft({
           if (!result || result.status !== 'success') return null;
           const draft = getDraft(stop.id);
           const copyState = copyStates[stop.id] ?? 'idle';
+          const domainMismatch = result.emailDomainMatchesWebsite === false && Boolean(draft.to);
 
           return (
             <div key={stop.id} className="email-draft-card card">
@@ -239,44 +142,34 @@ export function Step5EmailDraft({
                 <label htmlFor={`to-${stop.id}`} className="field-label">
                   To
                 </label>
-                {result.contactEmail ? (
-                  <input
-                    id={`to-${stop.id}`}
-                    type="email"
-                    value={draft.to}
-                    onChange={(e) => updateDraft(stop.id, { to: e.target.value })}
-                  />
-                ) : (
-                  <>
-                    <input
-                      id={`to-${stop.id}`}
-                      type="email"
-                      value={draft.to}
-                      placeholder="Enter contact email manually"
-                      onChange={(e) => updateDraft(stop.id, { to: e.target.value })}
-                    />
-                    <p className="field-hint">
-                      No contact email found automatically.{' '}
-                      {result.contactPageUrl ? (
-                        <a
-                          href={result.contactPageUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                        >
-                          Open contact page ↗
-                        </a>
-                      ) : stop.officialWebsiteUrl ? (
-                        <a
-                          href={stop.officialWebsiteUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                        >
-                          Visit venue website ↗
-                        </a>
-                      ) : null}
-                    </p>
-                  </>
-                )}
+                <input
+                  id={`to-${stop.id}`}
+                  className="input"
+                  type="email"
+                  value={draft.to}
+                  placeholder={result.contactEmail ? undefined : 'Enter contact email manually'}
+                  onChange={(e) => updateDraft(stop.id, { to: e.target.value })}
+                  aria-describedby={domainMismatch ? `to-warn-${stop.id}` : undefined}
+                />
+                {domainMismatch ? (
+                  <p id={`to-warn-${stop.id}`} className="inline-error" role="status">
+                    Check this address before sending — its domain differs from the venue&apos;s website.
+                  </p>
+                ) : null}
+                {!result.contactEmail ? (
+                  <p className="field-hint">
+                    No contact email found automatically.{' '}
+                    {result.contactPageUrl ? (
+                      <a href={result.contactPageUrl} target="_blank" rel="noreferrer noopener">
+                        Open contact page ↗
+                      </a>
+                    ) : stop.officialWebsiteUrl ? (
+                      <a href={stop.officialWebsiteUrl} target="_blank" rel="noreferrer noopener">
+                        Visit venue website ↗
+                      </a>
+                    ) : null}
+                  </p>
+                ) : null}
               </div>
 
               <div className="field">
@@ -285,6 +178,7 @@ export function Step5EmailDraft({
                 </label>
                 <input
                   id={`subject-${stop.id}`}
+                  className="input"
                   type="text"
                   value={draft.subject}
                   onChange={(e) => updateDraft(stop.id, { subject: e.target.value })}
@@ -297,6 +191,7 @@ export function Step5EmailDraft({
                 </label>
                 <textarea
                   id={`body-${stop.id}`}
+                  className="input"
                   rows={12}
                   value={draft.body}
                   onChange={(e) => updateDraft(stop.id, { body: e.target.value })}
@@ -310,9 +205,7 @@ export function Step5EmailDraft({
                   checked={draft.includeRequirements}
                   onChange={(e) => handleIncludeRequirementsChange(stop.id, e.target.checked)}
                 />
-                <span>
-                  Include my access requirements in the email (opt-in; doorway width / needs listed)
-                </span>
+                <span>Include my doorway width and personal access notes in this email (opt-in)</span>
               </label>
 
               <div className="email-draft-actions">
@@ -323,13 +216,19 @@ export function Step5EmailDraft({
                 >
                   {copyState === 'copied' ? 'Copied ✓' : 'Copy draft'}
                 </button>
-                <button
-                  type="button"
+                <span className="sr-only" role="status" aria-live="polite">
+                  {copyState === 'copied' ? 'Draft copied to clipboard' : ''}
+                </span>
+                <a
                   className="btn-secondary"
-                  onClick={() => openMailto(stop.id)}
+                  href={
+                    `mailto:${encodeURIComponent(draft.to)}` +
+                    `?subject=${encodeURIComponent(draft.subject)}` +
+                    `&body=${encodeURIComponent(draft.body)}`
+                  }
                 >
                   Open in email app (mailto:)
-                </button>
+                </a>
                 {result.contactPageUrl ? (
                   <a
                     href={result.contactPageUrl}

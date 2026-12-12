@@ -1,5 +1,12 @@
-import { useState } from 'react';
-import { generateDraftForStop, generateEmailBody } from '../../lib/email-draft.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  generateDraftForStop,
+  generateEmailBody,
+  reconcileDraft,
+  regenerateDraft,
+  type DraftReconciliation,
+} from '../../lib/email-draft.js';
+import type { StopAssessmentView } from '../../lib/stop-assessment.js';
 import type { PlannerNeed, PlannerStop, StopEmailDraft } from '../../types.js';
 import type { StopResult } from './Step4ConsentResearch.js';
 import { StatusBadge } from '../StatusBadge.js';
@@ -8,42 +15,81 @@ type Props = {
   stops: PlannerStop[];
   needs: PlannerNeed[];
   researchResults: Record<string, StopResult>;
+  /** Derived assessments for the current needs and visit windows. */
+  assessments: Record<string, StopAssessmentView>;
   emailDrafts: StopEmailDraft[];
   onEmailDraftsChange: (drafts: StopEmailDraft[]) => void;
   onNext: () => void;
   onBack: () => void;
 };
 
-type CopyState = 'idle' | 'copied';
+type CopyState = 'idle' | 'copied' | 'failed';
 
 export function Step5EmailDraft({
   stops,
   needs,
   researchResults,
+  assessments,
   emailDrafts,
   onEmailDraftsChange,
   onNext,
   onBack,
 }: Props) {
   const [copyStates, setCopyStates] = useState<Record<string, CopyState>>({});
+  const bodyRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
 
   const needsEmailStops = stops.filter((stop) => {
+    const view = assessments[stop.id];
     const result = researchResults[stop.id];
-    if (!result || result.status !== 'success') return false;
-    return result.assessment.status !== 'meets';
+    if (!view || !result || result.status !== 'success') return false;
+    return view.assessment.status !== 'meets';
   });
 
-  function getDraft(stopId: string): StopEmailDraft {
-    return emailDrafts.find((d) => d.stopId === stopId) ?? generateDraftForStopId(stopId);
-  }
-
-  function generateDraftForStopId(stopId: string): StopEmailDraft {
-    const stop = stops.find((s) => s.id === stopId);
-    const result = researchResults[stopId];
-    if (!stop || !result || result.status !== 'success') {
-      return { stopId, to: '', subject: '', body: '', includeRequirements: false };
+  // Reconcile stored drafts with the CURRENT assessments. Unedited drafts follow the newest
+  // suggestion; hand-edited drafts are kept verbatim and flagged when the suggestion moved.
+  const reconciliations = useMemo(() => {
+    const out: Record<string, DraftReconciliation & { freshBody: string }> = {};
+    for (const stop of needsEmailStops) {
+      const result = researchResults[stop.id];
+      const view = assessments[stop.id];
+      if (!result || result.status !== 'success' || !view) continue;
+      const source = { status: 'success' as const, assessment: view.assessment, contactEmail: result.contactEmail };
+      const existing = emailDrafts.find((d) => d.stopId === stop.id);
+      const generated = generateDraftForStop(stop, source, needs);
+      const freshBody = generateEmailBody(stop, source, needs, existing?.includeRequirements ?? false);
+      out[stop.id] = { ...reconcileDraft(existing, generated, freshBody), freshBody };
     }
-    return generateDraftForStop(stop, result, needs);
+    return out;
+    // needsEmailStops derives from the inputs listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stops, needs, researchResults, assessments, emailDrafts]);
+
+  useEffect(() => {
+    const next = [...emailDrafts];
+    let changed = false;
+    for (const [stopId, rec] of Object.entries(reconciliations)) {
+      const idx = next.findIndex((d) => d.stopId === stopId);
+      const current = idx >= 0 ? next[idx] : undefined;
+      if (!current || current.body !== rec.draft.body || current.generatedBody !== rec.draft.generatedBody) {
+        if (idx >= 0) next[idx] = rec.draft;
+        else next.push(rec.draft);
+        changed = true;
+      }
+    }
+    if (changed) onEmailDraftsChange(next);
+  }, [reconciliations, emailDrafts, onEmailDraftsChange]);
+
+  function getDraft(stopId: string): StopEmailDraft {
+    return (
+      emailDrafts.find((d) => d.stopId === stopId) ??
+      reconciliations[stopId]?.draft ?? {
+        stopId,
+        to: '',
+        subject: '',
+        body: '',
+        includeRequirements: false,
+      }
+    );
   }
 
   function updateDraft(stopId: string, patch: Partial<StopEmailDraft>) {
@@ -57,24 +103,49 @@ export function Step5EmailDraft({
     const draft = getDraft(stopId);
     const text = `To: ${draft.to}\nSubject: ${draft.subject}\n\n${draft.body}`;
     try {
+      if (!navigator.clipboard) throw new Error('Clipboard API unavailable');
       await navigator.clipboard.writeText(text);
       setCopyStates((prev) => ({ ...prev, [stopId]: 'copied' }));
       setTimeout(() => {
         setCopyStates((prev) => ({ ...prev, [stopId]: 'idle' }));
       }, 2000);
     } catch {
-      // Clipboard API might be blocked; silently ignore
+      setCopyStates((prev) => ({ ...prev, [stopId]: 'failed' }));
+      const area = bodyRefs.current[stopId];
+      if (area) {
+        area.focus();
+        area.select();
+      }
     }
   }
 
   function handleIncludeRequirementsChange(stopId: string, include: boolean) {
+    const rec = reconciliations[stopId];
     const stop = stops.find((s) => s.id === stopId);
     const result = researchResults[stopId];
-    if (!stop || !result || result.status !== 'success') return;
-    updateDraft(stopId, {
-      includeRequirements: include,
-      body: generateEmailBody(stop, result, needs, include),
-    });
+    const view = assessments[stopId];
+    if (!stop || !result || result.status !== 'success' || !view) return;
+    const freshBody = generateEmailBody(
+      stop,
+      { status: 'success', assessment: view.assessment, contactEmail: result.contactEmail },
+      needs,
+      include,
+    );
+    if (rec?.edited) {
+      // Keep the visitor's own words; the Regenerate button applies the new suggestion.
+      updateDraft(stopId, { includeRequirements: include });
+    } else {
+      updateDraft(stopId, { includeRequirements: include, body: freshBody, generatedBody: freshBody });
+    }
+  }
+
+  function handleRegenerate(stopId: string) {
+    const rec = reconciliations[stopId];
+    if (!rec) return;
+    onEmailDraftsChange([
+      ...emailDrafts.filter((d) => d.stopId !== stopId),
+      regenerateDraft(getDraft(stopId), rec.freshBody),
+    ]);
   }
 
   if (needsEmailStops.length === 0) {
@@ -123,8 +194,10 @@ export function Step5EmailDraft({
 
         {needsEmailStops.map((stop) => {
           const result = researchResults[stop.id];
-          if (!result || result.status !== 'success') return null;
+          const view = assessments[stop.id];
+          if (!result || result.status !== 'success' || !view) return null;
           const draft = getDraft(stop.id);
+          const rec = reconciliations[stop.id];
           const copyState = copyStates[stop.id] ?? 'idle';
           const domainMismatch = result.emailDomainMatchesWebsite === false && Boolean(draft.to);
 
@@ -133,7 +206,7 @@ export function Step5EmailDraft({
               <div className="email-draft-header">
                 <div>
                   <span className="stop-name">{stop.label}</span>
-                  <StatusBadge status={result.assessment.status} />
+                  <StatusBadge status={view.assessment.status} />
                 </div>
                 <span className="draft-not-sent-pill">Draft — not sent</span>
               </div>
@@ -189,8 +262,26 @@ export function Step5EmailDraft({
                 <label htmlFor={`body-${stop.id}`} className="field-label">
                   Message
                 </label>
+                {rec?.outdated ? (
+                  <div className="draft-outdated" role="status">
+                    <p>
+                      Your research or needs changed after you edited this message. Your text is
+                      unchanged and may be out of date.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => handleRegenerate(stop.id)}
+                    >
+                      Replace with updated suggestion (discards my edits)
+                    </button>
+                  </div>
+                ) : null}
                 <textarea
                   id={`body-${stop.id}`}
+                  ref={(el) => {
+                    bodyRefs.current[stop.id] = el;
+                  }}
                   className="input"
                   rows={12}
                   value={draft.body}
@@ -222,7 +313,7 @@ export function Step5EmailDraft({
                 <a
                   className="btn-secondary"
                   href={
-                    `mailto:${encodeURIComponent(draft.to)}` +
+                    `mailto:${encodeURIComponent(draft.to.trim()).replace(/%40/g, '@')}` +
                     `?subject=${encodeURIComponent(draft.subject)}` +
                     `&body=${encodeURIComponent(draft.body)}`
                   }
@@ -240,6 +331,12 @@ export function Step5EmailDraft({
                   </a>
                 ) : null}
               </div>
+              {copyState === 'failed' ? (
+                <p className="inline-error" role="alert">
+                  Couldn&rsquo;t copy automatically &mdash; the message text is selected above.
+                  Press Ctrl/Cmd+C to copy it, then add the To and Subject yourself.
+                </p>
+              ) : null}
             </div>
           );
         })}

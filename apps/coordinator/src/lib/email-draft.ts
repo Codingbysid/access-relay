@@ -11,17 +11,17 @@ export function formatNeedForEmail(need: PlannerNeed, includePersonal: boolean):
   if (need.level === 'unknown') return '';
   switch (need.kind) {
     case 'step_free':
-      return 'Step-free access throughout (no steps or stairs on the route)';
+      return 'Step-free access at the entrance and along the route to the areas I plan to visit';
     case 'min_clear_width_cm':
       return includePersonal && need.value
         ? `Minimum clear doorway/corridor width of ${need.value} cm`
         : 'Minimum clear doorway width (please confirm the clear opening)';
     case 'toilet':
-      return need.feature === 'grab_rails' ? 'Toilet grab rails' : 'Accessible toilet';
+      return need.feature === 'grab_rails' ? 'Toilet grab rails' : 'Wheelchair-accessible toilet';
     case 'lift':
-      return 'Lift access to reach upper floors';
+      return 'Whether the lift is working on the day of my visit';
     case 'parking':
-      return 'Accessible parking (Blue Badge or equivalent)';
+      return 'Wheelchair-accessible (Blue Badge or equivalent) parking';
     case 'ramp':
       return 'Ramp access as an alternative to steps';
     case 'unassessed':
@@ -105,4 +105,54 @@ export function generateDraftForStop(
     body: generateEmailBody(stop, result, needs, false),
     includeRequirements: false,
   };
+}
+
+export type DraftReconciliation = {
+  draft: StopEmailDraft;
+  /** The visitor edited the text by hand and the suggested text has since changed. */
+  outdated: boolean;
+  /** The visitor edited the body by hand. */
+  edited: boolean;
+};
+
+/**
+ * Bring a stored draft in line with the latest assessments WITHOUT overwriting manual edits.
+ *
+ * - No draft yet: adopt the generated one.
+ * - Unedited draft: follow the newest generated text.
+ * - Hand-edited draft: keep the visitor's text and report `outdated` when the suggestion moved.
+ */
+export function reconcileDraft(
+  existing: StopEmailDraft | undefined,
+  generated: StopEmailDraft,
+  freshBody: string,
+): DraftReconciliation {
+  if (!existing) {
+    return {
+      draft: { ...generated, body: freshBody, generatedBody: freshBody },
+      outdated: false,
+      edited: false,
+    };
+  }
+  const edited =
+    existing.generatedBody !== undefined
+      ? existing.body !== existing.generatedBody
+      : existing.body !== freshBody;
+  if (!edited) {
+    return {
+      draft: { ...existing, body: freshBody, generatedBody: freshBody },
+      outdated: false,
+      edited: false,
+    };
+  }
+  return {
+    draft: existing,
+    edited: true,
+    outdated: existing.generatedBody !== undefined && existing.generatedBody !== freshBody,
+  };
+}
+
+/** Explicit visitor action: replace the draft body (and any hand edits) with the suggestion. */
+export function regenerateDraft(existing: StopEmailDraft, freshBody: string): StopEmailDraft {
+  return { ...existing, body: freshBody, generatedBody: freshBody };
 }

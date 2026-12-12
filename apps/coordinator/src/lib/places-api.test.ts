@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getPlaceDetails } from './places-api.js';
+import { areaForSearch, buildSearchRequestBody, getPlaceDetails } from './places-api.js';
 
 describe('getPlaceDetails', () => {
   const originalFetch = globalThis.fetch;
@@ -61,5 +61,25 @@ describe('getPlaceDetails', () => {
       error: 'Not configured',
       code: 'PROVIDER_NOT_CONFIGURED',
     });
+  });
+});
+
+describe('buildSearchRequestBody', () => {
+  it('sends the area and coarsened coordinates, never anything personal', () => {
+    expect(buildSearchRequestBody('cafe', { area: ' Indiranagar ', location: { lat: 12.97162, lng: 77.59461 } })).toEqual({
+      query: 'cafe',
+      maxResults: 8,
+      area: 'Indiranagar',
+      location: { lat: 12.97, lng: 77.59 },
+    });
+    expect(buildSearchRequestBody('cafe')).toEqual({ query: 'cafe', maxResults: 8 });
+  });
+});
+
+describe('areaForSearch', () => {
+  it('drops the geolocation placeholder and any area when coordinates are used', () => {
+    expect(areaForSearch('Using your current location', null)).toBeUndefined();
+    expect(areaForSearch('Bengaluru', { lat: 1, lng: 1 })).toBeUndefined();
+    expect(areaForSearch(' Bengaluru ', null)).toBe('Bengaluru');
   });
 });

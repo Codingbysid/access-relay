@@ -17,6 +17,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AppConfig } from '../config.js';
 import type { Db } from '../db.js';
+import { isBrandWideHomepage } from '@accessrelay/contracts';
 import { consumePlacesQuota } from '../domain/places-quota.js';
 import { ApiError } from '../errors.js';
 
@@ -146,6 +147,8 @@ export type MappedPlace = {
     wheelchairAccessibleSeating: boolean | null;
   } | null;
   nationalPhoneNumber: string | null;
+  /** True when websiteUri is a bare/locale site root, i.e. likely brand-wide rather than this branch. */
+  websiteIsBrandWide: boolean;
 };
 
 /**
@@ -169,6 +172,7 @@ export function mapRawPlace(raw: unknown): MappedPlace | null {
     utcOffsetMinutes: safeNum(p['utcOffsetMinutes']),
     accessibilityOptions: mapAccessibilityOptions(p['accessibilityOptions']),
     nationalPhoneNumber: safeStr(p['nationalPhoneNumber']),
+    websiteIsBrandWide: isBrandWideHomepage(safeStr(p['websiteUri'])),
   };
 }
 
@@ -212,10 +216,75 @@ async function fetchPlaceDetails(apiKey: string, placeId: string): Promise<Mappe
   return mapRawPlace(raw);
 }
 
+export type SearchContext = {
+  /** Free-text area used as query context when no coordinates were shared. */
+  area: string | null;
+  /** Coordinates rounded to ~1 km. Never stored, only forwarded to Google as a location bias. */
+  location: { lat: number; lng: number; radiusMeters: number } | null;
+};
+
+/** The text query actually sent to Google: the area is appended unless the query already names it. */
+export function buildTextQuery(query: string, context: SearchContext): string {
+  if (context.location || !context.area) return query;
+  return query.toLowerCase().includes(context.area.toLowerCase()) ? query : `${query}, ${context.area}`;
+}
+
+export function buildSearchBody(
+  query: string,
+  maxResultCount: number,
+  context: SearchContext,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    textQuery: buildTextQuery(query, context),
+    pageSize: maxResultCount,
+  };
+  if (context.location) {
+    body['locationBias'] = {
+      circle: {
+        center: { latitude: context.location.lat, longitude: context.location.lng },
+        radius: context.location.radiusMeters,
+      },
+    };
+  }
+  return body;
+}
+
+const DEFAULT_BIAS_RADIUS_M = 20_000;
+const MIN_BIAS_RADIUS_M = 500;
+const MAX_BIAS_RADIUS_M = 50_000;
+
+function parseSearchContext(body: Record<string, unknown>): SearchContext {
+  let area: string | null = null;
+  const rawArea = body['area'];
+  if (rawArea !== undefined && rawArea !== null) {
+    if (typeof rawArea !== 'string' || rawArea.length > 200) {
+      throw new ApiError('BAD_REQUEST', 'Field area must be a string of 200 characters or fewer.', 400);
+    }
+    area = rawArea.trim() || null;
+  }
+
+  let location: SearchContext['location'] = null;
+  const rawLoc = body['location'];
+  if (rawLoc !== undefined && rawLoc !== null) {
+    const loc = typeof rawLoc === 'object' ? (rawLoc as Record<string, unknown>) : null;
+    const lat = loc ? safeNum(loc['lat']) : null;
+    const lng = loc ? safeNum(loc['lng']) : null;
+    if (lat === null || lng === null || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      throw new ApiError('BAD_REQUEST', 'Field location must be { lat, lng } with valid coordinates.', 400);
+    }
+    const rawRadius = loc ? safeNum(loc['radiusMeters']) : null;
+    const radius = Math.min(MAX_BIAS_RADIUS_M, Math.max(MIN_BIAS_RADIUS_M, rawRadius ?? DEFAULT_BIAS_RADIUS_M));
+    // Two decimals ≈ 1.1 km: enough for a bias, too coarse to identify a home address.
+    location = { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100, radiusMeters: radius };
+  }
+  return { area, location };
+}
+
 async function fetchPlacesSearch(
   apiKey: string,
   query: string,
   maxResultCount: number,
+  context: SearchContext,
 ): Promise<MappedPlace[]> {
   let response: Response;
   try {
@@ -227,7 +296,7 @@ async function fetchPlacesSearch(
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({ textQuery: query, pageSize: maxResultCount }),
+      body: JSON.stringify(buildSearchBody(query, maxResultCount, context)),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch (err) {
@@ -291,7 +360,11 @@ export function placesRoutes(config: AppConfig, db: Db, now: () => Date = () => 
     /**
      * POST /api/v1/places/search
      *
-     * Body: { query: string, maxResults?: number (1–20, default 5) }
+     * Body: { query: string, maxResults?: number (1–20, default 5),
+     *          area?: string, location?: { lat, lng, radiusMeters? } }
+     *
+     * `location` becomes a Google locationBias circle (coordinates rounded to ~1 km);
+     * otherwise `area` is added to the text query as context.
      *
      * Returns the top matching places from Google Places (New) text search.
      * Always includes Google attribution metadata.
@@ -324,16 +397,24 @@ export function placesRoutes(config: AppConfig, db: Db, now: () => Date = () => 
         maxResultCount = rawMax;
       }
 
-      const cacheKey = `${query.toLowerCase()}|${maxResultCount}`;
+      const context = parseSearchContext(body);
+      const contextKey = context.location
+        ? `geo:${context.location.lat},${context.location.lng},${context.location.radiusMeters}`
+        : `area:${context.area?.toLowerCase() ?? ''}`;
+      const cacheKey = `${query.toLowerCase()}|${maxResultCount}|${contextKey}`;
+      const locationContext = {
+        mode: context.location ? 'coordinates' : context.area ? 'area_text' : 'none',
+        area: context.area,
+      } as const;
       const cached = searchCache.get(cacheKey);
       if (cached && cached.expiresAt > now().getTime()) {
-        return { places: cached.places, attribution: ATTRIBUTION, cache: 'hit' };
+        return { places: cached.places, attribution: ATTRIBUTION, cache: 'hit', locationContext };
       }
 
       await meterPlacesCall(config, db, now(), request.ip || 'unknown');
-      const places = await fetchPlacesSearch(config.googlePlacesApiKey, query, maxResultCount);
+      const places = await fetchPlacesSearch(config.googlePlacesApiKey, query, maxResultCount, context);
       searchCache.set(cacheKey, { places, expiresAt: now().getTime() + SEARCH_CACHE_TTL_MS });
-      return { places, attribution: ATTRIBUTION, cache: 'miss' };
+      return { places, attribution: ATTRIBUTION, cache: 'miss', locationContext };
     });
 
     /**

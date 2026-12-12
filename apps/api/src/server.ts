@@ -13,6 +13,7 @@ import { inferenceRoutes } from './routes/inference.js';
 import { placesRoutes } from './routes/places.js';
 import { publicRoutes } from './routes/public.js';
 import { researchRoutes } from './routes/research.js';
+import type { HostnameResolver } from './security/ssrf.js';
 import './types.js';
 
 function isApiError(error: unknown): error is ApiError {
@@ -32,6 +33,8 @@ export type BuildServerOptions = {
   db?: Db;
   now?: () => Date;
   skipManifestValidation?: boolean;
+  /** Test seam: outbound fetch + DNS used by venue research (site pages and the model call). */
+  researchDeps?: { fetchImpl?: typeof fetch; resolveHostname?: HostnameResolver };
 };
 
 export async function buildServer(options: BuildServerOptions) {
@@ -162,7 +165,7 @@ export async function buildServer(options: BuildServerOptions) {
       await api.register(adminRoutes);
       await api.register(inferenceRoutes(options.config));
       await api.register(placesRoutes(options.config, db, now));
-      await api.register(researchRoutes(options.config));
+      await api.register(researchRoutes(options.config, options.researchDeps));
     },
     { prefix: '/api/v1' },
   );

@@ -13,7 +13,7 @@
 | Who ran them | Builder-facilitated scripts (not independent hired advocates). Labeled honestly below so Impact Story claims stay bounded. |
 | Script budget | Planner ~15 minutes intended; staff editor ~5 minutes intended |
 | Timing | Wall-clock for core path with deliberate reading pauses on consent + evidence (see seconds below). Ordinary multi-site research baselines are qualitative estimates, not stopwatch comparisons. |
-| Demo vs real | Synthetic venues stay `dataMode: demo` / UI **Demo data**. §4b café pack uses **licensed real photos** (not operator-published facts); untaped widths stay `unknown` — never guessed from marketing copy. |
+| Demo vs real | Synthetic venues stay `dataMode: demo` / UI **Demo data**. §4b café pack uses **illustrative typology images** with per-file provenance in `docs/validation/CREDITS.md` (not operator-published facts, not a physical audit); untaped widths stay `unknown` — never guessed from marketing copy. |
 
 ## 1. Hypotheses Evaluated
 
@@ -65,15 +65,15 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 | Riverside Café | `cafe-riverside` | Front/toilet clear width **95 cm** (seed); step-free true; grab rails **unknown** after S2; hours 08:00–16:00 | Grab rails intentionally unknown pending re-check |
 | Market Café | `cafe-market` | Front/toilet clear width **80 cm** (seed); step-free true | Used in P2 to provoke width conflicts at 95 cm requirement |
 
-### 4b. Local café photo audit (final sheet — 2026-12-11, photos refreshed)
+### 4b. Illustrative café typology pack (not a physical audit — 2026-12-11)
 
-**Honesty label (required):** The evidence pack in [`docs/validation/photos/`](docs/validation/photos/) is **licensed real photography** (CC BY / Pexels / Unsplash / Wikimedia — see [`docs/validation/CREDITS.md`](docs/validation/CREDITS.md)). It is **illustrative typology**, **not** a live Cloud Run venue (`dataMode: operator_reported` / `measured`), **not** staff-consented publication of a named trading venue, and **must not** be confused with §4a demo fixtures. Anything not clearly evidenced stays **`unknown`**. Clear-width cm is **not** claimed from stock photos.
+**Honesty label (required):** The evidence pack in [`docs/validation/photos/`](docs/validation/photos/) is a set of **illustrative typology images**. Source and licence are recorded per file in [`docs/validation/CREDITS.md`](docs/validation/CREDITS.md); only one image has a recorded source page and the rest are marked **unverified**, so none may be described as a real physical audit or as licensed stock. It is **illustrative typology**, **not** a live Cloud Run venue (`dataMode: operator_reported` / `measured`), **not** staff-consented publication of a named trading venue, and **must not** be confused with §4a demo fixtures. Anything not clearly evidenced stays **`unknown`**. Clear-width cm is **not** claimed from these images.
 
 | Field | Record |
 | --- | --- |
 | **Venue (working title)** | Independent café — trading name **withheld** until an operator publishes under AccessRelay |
-| **Locale context** | Café / cultural-venue accessibility typology for the Impact Story; stock stills are **not** a GPS-tagged site visit |
-| **Audit date** | 2026-12-11 (pack refreshed same day with licensed real photos) |
+| **Locale context** | Café / cultural-venue accessibility typology for the Impact Story; these images are **not** a GPS-tagged site visit |
+| **Audit date** | 2026-12-11 (illustrative pack assembled; no site visit took place) |
 | **Evidence pack** | See photo table below + [`docs/validation/README.md`](docs/validation/README.md) + [`CREDITS.md`](docs/validation/CREDITS.md) |
 | **Intended future basis (when onboarded)** | Tape + walkthrough → `basis: measured` or staff-confirmed `operator_reported`; `dataMode: operator_reported` |
 
@@ -112,7 +112,7 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 
 - Sample size is small (3 planner scripts, 2 staff sessions); findings guide UX iteration rather than proving generalizable time savings.
 - Participants were **builder-facilitated personas / demo staff**, not yet independent disability advocates or unrelated venue employees. Recruit ≥3 advocates + ≥2 external staff before claiming broader Impact Story evidence.
-- Section 4b photo pack is **licensed real photography used illustratively**, not a GPS-verified staff-published venue. Clear width stays **unknown** until a taped doorway photo exists; restroom/ramp features are pack-local only until an operator onboards.
+- Section 4b image pack is **illustrative with unverified provenance** (see `docs/validation/CREDITS.md`), not a site visit and not a GPS-verified staff-published venue. Clear width stays **unknown** until a taped doorway photo exists; restroom/ramp features are pack-local only until an operator onboards.
 - Street-level travel, curb cuts, and transport between stops remain explicitly **not checked**.
 - Unmodeled factors (turning radius, transfer side, ramp gradient, Changing Places, sensory/quiet-room guarantees) remain **unassessed** until modeled with community input.
 - Staff venue switcher field-label mismatch (S2) should be fixed before asking non-technical café operators to maintain production data.
@@ -121,5 +121,5 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 
 1. Visitors can compare published cm widths and see **meets / conflicts / needs confirmation** without sending requirement profiles to venues.
 2. Staff can publish a lift outage in one revision with an immutable history — hypothesis 3 holds for the demo staff path.
-3. Honesty mechanisms work when used: **Demo data** badges, **unknown** grab rails, unassessed quiet room, travel disclaimer; stock feature photos never invent clear-width centimetres.
-4. Photo pack (§4b) closes the illustrative local-café audit for submission visuals; next bar is a **named consenting operator** publishing `operator_reported` / `measured` facts (plus a real taped doorway phone photo), P3 Deny/backdrop polish, and S2 venue-specific field labels.
+3. Honesty mechanisms work when used: **Demo data** badges, **unknown** grab rails, unassessed quiet room, travel disclaimer; illustrative images never invent clear-width centimetres.
+4. The image pack (§4b) supplies illustrative submission visuals only and does not count as a field audit; next bar is a **named consenting operator** publishing `operator_reported` / `measured` facts (plus a real taped doorway phone photo), P3 Deny/backdrop polish, and S2 venue-specific field labels.

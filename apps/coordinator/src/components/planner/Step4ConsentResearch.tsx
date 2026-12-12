@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { evaluateEvidence, type EvidenceAssessment, type EvidenceCheck } from '@accessrelay/access-engine';
 import type { EvidenceClaim, VenueEvidenceRecord } from '@accessrelay/contracts';
 import { hoursForVisitDay, visitOutsidePublishedHours } from '../../lib/opening-hours.js';
 import { mergePlacesClaims } from '../../lib/places-evidence.js';
 import { buildEvidenceRecord, type ResearchApiResult } from '../../lib/research-api.js';
 import { researchThroughPlanner, type ResearchPath } from '../../lib/planner-runtime.js';
-import { buildProfile } from '../../lib/profile.js';
-import type { PlannerNeed, PlannerStop, RequirementDraft, StopVisit } from '../../types.js';
+import { labelForStoredPath, summarizeTraces, type AgentExecutionTrace } from '../../lib/agent-trace.js';
+import { AgentTracePanel } from '../AgentTracePanel.js';
+import { needLabel, reasonPlainEnglish } from '../../lib/need-labels.js';
+import {
+  researchedForStop,
+  type ResearchedFor,
+  type StopAssessmentView,
+} from '../../lib/stop-assessment.js';
+import { listingWarningsForStop } from '../../lib/places-evidence.js';
+import type { PlannerNeed, PlannerStop, StopVisit } from '../../types.js';
 import { StatusBadge } from '../StatusBadge.js';
 
 type Props = {
@@ -14,7 +21,12 @@ type Props = {
   stopVisits: StopVisit[];
   needs: PlannerNeed[];
   researchResults: Record<string, StopResult>;
+  /** Derived (never stored) per-stop assessments for the CURRENT needs and visit windows. */
+  assessments: Record<string, StopAssessmentView>;
   onResultsChange: (results: Record<string, StopResult>) => void;
+  /** Agent Execution Traces by stop id. Held in memory only (never persisted). */
+  traces?: Record<string, AgentExecutionTrace>;
+  onTraceChange?: (stopId: string, trace: AgentExecutionTrace) => void;
   onNext: () => void;
   onBack: () => void;
   protocolOpen?: boolean;
@@ -27,7 +39,8 @@ export type StopResult =
   | {
       status: 'success';
       record: VenueEvidenceRecord;
-      assessment: EvidenceAssessment;
+      /** Public inputs the research used; compared with the current plan to flag staleness. */
+      researchedFor?: ResearchedFor;
       contactEmail: string | null;
       contactPageUrl: string | null;
       warnings: string[];
@@ -37,54 +50,6 @@ export type StopResult =
       emailDomainMatchesWebsite: boolean | null;
     }
   | { status: 'error'; error: string };
-
-function needToRequirementDraft(need: PlannerNeed): RequirementDraft | null {
-  const enabled = need.level !== 'unknown';
-  const required = need.level === 'required';
-
-  switch (need.kind) {
-    case 'step_free':
-      return { id: need.id, kind: 'step_free', required, enabled };
-    case 'min_clear_width_cm': {
-      if (!need.value || need.value <= 0) return null;
-      return { id: need.id, kind: 'min_clear_width_cm', required, value: need.value, enabled };
-    }
-    case 'toilet':
-      return {
-        id: need.id,
-        kind: 'toilet_feature',
-        required,
-        feature: need.feature ?? 'present',
-        enabled,
-      };
-    case 'lift':
-      return { id: need.id, kind: 'unassessed', required, text: 'Lift access', enabled };
-    case 'parking':
-      return { id: need.id, kind: 'unassessed', required, text: 'Accessible parking', enabled };
-    case 'ramp':
-      return { id: need.id, kind: 'unassessed', required, text: 'Ramp access', enabled };
-    case 'unassessed':
-      return {
-        id: need.id,
-        kind: 'unassessed',
-        required,
-        text: need.text?.trim() || 'Unspecified need',
-        enabled,
-      };
-    default: {
-      const _exhaustive: never = need.kind;
-      void _exhaustive;
-      return null;
-    }
-  }
-}
-
-function buildProfileForStop(needs: PlannerNeed[], stopVisit: StopVisit) {
-  const drafts = needs
-    .map(needToRequirementDraft)
-    .filter((d): d is RequirementDraft => d !== null);
-  return buildProfile(drafts, stopVisit);
-}
 
 function overallResearchStatus(
   stops: PlannerStop[],
@@ -111,53 +76,6 @@ async function mapPool<T>(items: T[], limit: number, fn: (item: T) => Promise<vo
   await Promise.all(workers);
 }
 
-function needLabel(need: PlannerNeed): string {
-  switch (need.kind) {
-    case 'step_free':
-      return 'Step-free access';
-    case 'min_clear_width_cm':
-      return need.value ? `Doorway ${need.value} cm` : 'Doorway width';
-    case 'toilet':
-      return need.feature === 'grab_rails' ? 'Toilet grab rails' : 'Accessible toilet';
-    case 'lift':
-      return 'Lift access';
-    case 'parking':
-      return 'Accessible parking';
-    case 'ramp':
-      return 'Ramp access';
-    case 'unassessed':
-      return 'Other access needs';
-    default:
-      return 'Need';
-  }
-}
-
-function reasonPlainEnglish(check: EvidenceCheck | undefined, need: PlannerNeed): string {
-  if (!check) return 'Not assessed.';
-  switch (check.reasonCode) {
-    case 'SUPPORTED':
-      return 'Published information supports this requirement.';
-    case 'LISTING_FLAG_ONLY':
-      return 'Google Places listing is a broad flag only — not a measured confirmation.';
-    case 'LISTING_REPORTS_UNAVAILABLE':
-      return 'Google Places listing reports this is not wheelchair accessible — verify before visiting.';
-    case 'MISSING_EVIDENCE':
-      return 'Researched — no published information found for this requirement.';
-    case 'CONFLICTING_FACTS':
-      return 'Published sources disagree; confirmation is needed.';
-    case 'WIDTH_BELOW_REQUIREMENT':
-      return `Published clear width is below the ${need.value ?? ''} cm you asked for.`;
-    case 'STEP_PRESENT':
-      return 'Published information indicates a step or that the entrance is not step-free.';
-    case 'FACILITY_UNAVAILABLE':
-      return 'Published information indicates this facility is not available.';
-    case 'UNSUPPORTED_REQUIREMENT':
-      return 'This note is kept for your checklist and is not automatically assessed.';
-    default:
-      return 'Needs confirmation.';
-  }
-}
-
 function ResearchTimer({ startedAt }: { startedAt: string }) {
   const [seconds, setSeconds] = useState(() =>
     Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000)),
@@ -182,7 +100,43 @@ function ResearchTimer({ startedAt }: { startedAt: string }) {
 
 function sourceBadge(claim: EvidenceClaim | undefined): string {
   if (!claim) return '';
-  return claim.sourceType === 'google_places' ? 'Google Places listing' : 'Official website';
+  if (claim.sourceType === 'google_places') return 'Google Places listing';
+  if (claim.extractionMethod === 'gemini_grounded') return 'Official website · AI grounded';
+  if (claim.extractionMethod === 'heuristic_fallback') return 'Official website · Keyword fallback';
+  return 'Official website';
+}
+
+/** `AI grounded` is only shown when verified Gemini claims exist; everything else is labelled honestly. */
+export function extractionBadgeLabel(mode: string): string {
+  switch (mode) {
+    case 'gemini_grounded':
+      return 'AI grounded';
+    case 'mixed':
+      return 'AI grounded + keyword fallback';
+    case 'heuristic_fallback':
+      return 'Keyword fallback';
+    case 'ai_disabled':
+      return 'Keyword matching (AI off)';
+    case 'none':
+      return 'No claims extracted';
+    default:
+      return 'Keyword fallback';
+  }
+}
+
+function fallbackNotice(mode: string): string | null {
+  switch (mode) {
+    case 'heuristic_fallback':
+      return 'AI extraction returned no verified claims, so these results come from strict keyword matching of the venue pages.';
+    case 'mixed':
+      return 'Some findings are AI grounded and some come from strict keyword matching; each finding below says which.';
+    case 'ai_disabled':
+      return 'AI extraction is off, so these results come from strict keyword matching of the venue pages.';
+    case 'none':
+      return 'No accessibility claims could be extracted from the venue pages.';
+    default:
+      return null;
+  }
 }
 
 export function Step4ConsentResearch({
@@ -190,7 +144,10 @@ export function Step4ConsentResearch({
   stopVisits,
   needs,
   researchResults,
+  assessments,
   onResultsChange,
+  traces = {},
+  onTraceChange,
   onNext,
   onBack,
   onProtocolOpen,
@@ -210,7 +167,7 @@ export function Step4ConsentResearch({
 
   async function researchOneStop(stop: PlannerStop, abort: AbortController): Promise<StopResult> {
     if (!stop.officialWebsiteUrl) return { status: 'error', error: 'No official website.' };
-    const stopVisit = stopVisits[stops.indexOf(stop)];
+    const stopVisit = stopVisits.find((v) => v.stopId === stop.id) ?? stopVisits[stops.indexOf(stop)];
     const researched = await researchThroughPlanner(
       {
         officialWebsiteUrl: stop.officialWebsiteUrl,
@@ -220,30 +177,16 @@ export function Step4ConsentResearch({
       },
       abort.signal,
     );
+    onTraceChange?.(stop.id, researched.trace);
     const response = researched.response;
     if (!response.ok) return { status: 'error', error: response.error };
 
     const result: ResearchApiResult = response.result;
     const record = mergePlacesClaims(buildEvidenceRecord(stop, result), stop);
-    const visitForStop = stopVisit ?? stopVisits[0];
-    let assessment: EvidenceAssessment;
-    if (visitForStop) {
-      const profile = buildProfileForStop(needs, visitForStop);
-      assessment = evaluateEvidence(record, profile, new Date().toISOString());
-    } else {
-      assessment = {
-        venueId: stop.label,
-        evaluatedAt: new Date().toISOString(),
-        status: 'unknown',
-        checks: [],
-        caveats: ['No visit window available for evaluation.'],
-      };
-    }
-
     return {
       status: 'success',
       record,
-      assessment,
+      researchedFor: researchedForStop(stop, stopVisit),
       contactEmail: result.contactEmail,
       contactPageUrl: result.contactPageUrl,
       warnings: result.warnings,
@@ -388,7 +331,7 @@ export function Step4ConsentResearch({
             <ol className="research-stop-list" aria-label="Research results">
               {stops.map((stop, idx) => {
                 const result = researchResults[stop.id];
-                const visit = stopVisits[idx];
+                const visit = stopVisits.find((v) => v.stopId === stop.id) ?? stopVisits[idx];
                 const hours = visit
                   ? hoursForVisitDay(stop.openingHours, visit.date, visit.timeZone)
                   : null;
@@ -401,7 +344,8 @@ export function Step4ConsentResearch({
                     visit.endTime,
                     visit.timeZone,
                   );
-                const listingFalse = stop.accessibilityOptions?.wheelchairAccessibleEntrance === false;
+                const listingWarnings = listingWarningsForStop(stop);
+                const view = assessments[stop.id];
 
                 return (
                   <li key={stop.id} className="research-stop-item">
@@ -423,12 +367,18 @@ export function Step4ConsentResearch({
                       </div>
                     </div>
 
-                    {listingFalse ? (
-                      <p className="listing-warning" role="alert">
-                        Google Places listing reports entrance is not wheelchair accessible — verify
-                        before visiting.
+                    {stop.websiteIsBrandWide ? (
+                      <p className="listing-warning" role="note">
+                        The website listed for {stop.label} is a brand-wide homepage. Anything found
+                        there may describe the organisation rather than this branch
+                        {stop.address ? ` (${stop.address})` : ''} &mdash; confirm with the branch.
                       </p>
                     ) : null}
+                    {listingWarnings.map((warning) => (
+                      <p key={warning} className="listing-warning" role="alert">
+                        {warning}
+                      </p>
+                    ))}
 
                     {!stop.officialWebsiteUrl ? (
                       <div className="research-stop-no-url">
@@ -459,21 +409,37 @@ export function Step4ConsentResearch({
                           Retry
                         </button>
                       </div>
-                    ) : (
+                    ) : !view ? null : (
                       <div className="research-success">
+                        {view.needsRefresh ? (
+                          <div className="stale-evidence-banner" role="status">
+                            <p>
+                              <strong>Research may be out of date.</strong>{' '}
+                              {view.staleReasons.join(' ')}
+                            </p>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              onClick={() => retryStop(stop)}
+                            >
+                              Refresh research for {stop.label}
+                            </button>
+                          </div>
+                        ) : null}
                         <div className="research-status-row">
-                          <StatusBadge status={result.assessment.status} />
+                          <StatusBadge status={view.assessment.status} />
                           <span className="source-type-badge">
-                            {result.researchPath === 'agent-runtime'
-                              ? 'accessrelay_planner runtime'
-                              : 'Deterministic fallback'}
+                            {labelForStoredPath(result.researchPath)}
                           </span>
                           <span className="source-type-badge">
-                            {result.extractionMode === 'gemini_grounded'
-                              ? 'AI grounded'
-                              : 'Heuristic'}
+                            {extractionBadgeLabel(result.extractionMode)}
                           </span>
                         </div>
+                        {fallbackNotice(result.extractionMode) ? (
+                          <p className="caveat-item" role="note">
+                            {fallbackNotice(result.extractionMode)}
+                          </p>
+                        ) : null}
 
                         <div className="research-sources">
                           <span className="stop-sub">
@@ -498,16 +464,21 @@ export function Step4ConsentResearch({
                           {needs
                             .filter((n) => n.level !== 'unknown')
                             .map((need) => {
-                              const check = result.assessment.checks.find(
+                              const check = view.assessment.checks.find(
                                 (c) => c.requirementId === need.id,
                               );
                               const claim =
                                 check && check.claimIndices[0] !== undefined
                                   ? result.record.claims[check.claimIndices[0]]
                                   : undefined;
+                              const liftPresence = result.record.claims.find(
+                                (c) => c.property === 'lift_present' && c.state === 'known',
+                              );
                               const status = check?.status ?? 'unknown';
-                              const label =
-                                status === 'meets'
+                              const isNote = need.kind === 'unassessed';
+                              const label = isNote
+                                ? 'Noted — not assessed'
+                                : status === 'meets'
                                   ? 'Meets'
                                   : status === 'conflicts'
                                     ? 'Conflicts'
@@ -516,7 +487,7 @@ export function Step4ConsentResearch({
                                 <li key={need.id} className={`need-breakdown__row need-breakdown__row--${status}`}>
                                   <div className="need-breakdown__head">
                                     <span className="need-breakdown__name">{needLabel(need)}</span>
-                                    <span className={`badge badge--${status}`}>
+                                    <span className={`badge badge--${isNote ? 'unknown' : status}`}>
                                       {label}
                                     </span>
                                   </div>
@@ -526,10 +497,21 @@ export function Step4ConsentResearch({
                                   {claim?.supportingQuote ? (
                                     <q className="claim-quote">{claim.supportingQuote}</q>
                                   ) : null}
+                                  {need.kind === 'lift' && liftPresence ? (
+                                    <p className="need-breakdown__reason">
+                                      The venue mentions a lift: <q className="claim-quote">{liftPresence.supportingQuote}</q>{' '}
+                                      Whether it is working on your visit day is not published.
+                                    </p>
+                                  ) : null}
                                   <div className="claim-meta">
                                     {claim ? (
                                       <span className="source-type-badge source-type-badge--sm">
                                         {sourceBadge(claim)}
+                                      </span>
+                                    ) : isNote ? (
+                                      <span className="stop-sub">
+                                        Never matched against website text — ask the venue directly
+                                        {need.text?.trim() ? `: “${need.text.trim()}”` : '.'}
                                       </span>
                                     ) : (
                                       <span className="stop-sub">Researched — no published info found</span>
@@ -550,9 +532,9 @@ export function Step4ConsentResearch({
                             })}
                         </ul>
 
-                        {result.assessment.caveats.length > 0 ? (
+                        {view.assessment.caveats.length > 0 ? (
                           <ul className="caveats-list">
-                            {result.assessment.caveats.map((c, ci) => (
+                            {view.assessment.caveats.map((c, ci) => (
                               <li key={ci} className="caveat-item">
                                 {c}
                               </li>
@@ -577,6 +559,16 @@ export function Step4ConsentResearch({
               })}
             </ol>
           </div>
+        ) : null}
+
+        {consentGiven ? (
+          <details className="activity-drawer" data-testid="agent-activity-drawer">
+            <summary>
+              <span>Agent activity ({summarizeTraces(Object.values(traces))})</span>
+              <span className="stop-sub">See how this research ran</span>
+            </summary>
+            <AgentTracePanel traces={Object.values(traces)} />
+          </details>
         ) : null}
 
         {consentGiven ? (

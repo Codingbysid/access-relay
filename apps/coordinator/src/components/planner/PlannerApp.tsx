@@ -6,10 +6,14 @@
  * Personal requirements (needs/stopVisits) stay in browser memory only.
  * Only public venue identifiers are sent to the research API.
  */
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { AgentExecutionTrace } from '../../lib/agent-trace.js';
+import { ProtocolInspector } from '../ProtocolInspector.js';
 import type { PlannerNeed, PlannerStop, StopEmailDraft, StopVisit } from '../../types.js';
 import { canonicalTimeZone, todayLocalDate, COMMON_TIME_ZONES } from '../../lib/profile.js';
+import type { SearchLocation } from '../../lib/places-api.js';
 import { loadSavedOutings } from '../../lib/saved-outings.js';
+import { deriveAssessments } from '../../lib/stop-assessment.js';
 import { Step1Welcome } from './Step1Welcome.js';
 import { Step2StopBuilder } from './Step2StopBuilder.js';
 import { Step3DatesNeeds } from './Step3DatesNeeds.js';
@@ -59,11 +63,17 @@ const STEP_LABELS: Record<PlannerStep, string> = {
 export function PlannerApp() {
   const [step, setStep] = useState<PlannerStep>(1);
   const [area, setArea] = useState('');
+  const [searchLocation, setSearchLocation] = useState<SearchLocation | null>(null);
   const [stops, setStops] = useState<PlannerStop[]>([]);
   const [stopVisits, setStopVisits] = useState<StopVisit[]>([]);
   const [needs, setNeeds] = useState<PlannerNeed[]>(DEFAULT_NEEDS);
   const [researchResults, setResearchResults] = useState<Record<string, StopResult>>({});
   const [emailDrafts, setEmailDrafts] = useState<StopEmailDraft[]>([]);
+  const [agentTraces, setAgentTraces] = useState<Record<string, AgentExecutionTrace>>({});
+  const [protocolOpen, setProtocolOpen] = useState(false);
+  const handleTraceChange = useCallback((stopId: string, trace: AgentExecutionTrace) => {
+    setAgentTraces((prev) => ({ ...prev, [stopId]: trace }));
+  }, []);
 
   // Keep stopVisits in sync with stops list (add default entries for new stops).
   function handleStopsChange(next: PlannerStop[]) {
@@ -92,12 +102,28 @@ export function PlannerApp() {
   function handleStartOver() {
     setStep(1);
     setArea('');
+    setSearchLocation(null);
     setStops([]);
     setStopVisits([]);
     setNeeds(DEFAULT_NEEDS);
     setResearchResults({});
     setEmailDrafts([]);
+    setAgentTraces({});
   }
+
+  // Decisions are derived from the CURRENT needs and visit windows, never stored, so editing
+  // Step 3 after research updates Steps 4–6 immediately.
+  const assessments = useMemo(
+    () =>
+      deriveAssessments({
+        stops,
+        stopVisits,
+        needs,
+        researchResults,
+        evaluationTime: new Date().toISOString(),
+      }),
+    [stops, stopVisits, needs, researchResults],
+  );
 
   const completedSteps = useMemo<Set<PlannerStep>>(() => {
     const done = new Set<PlannerStep>();
@@ -168,6 +194,8 @@ export function PlannerApp() {
           <Step1Welcome
             area={area}
             onAreaChange={setArea}
+            location={searchLocation}
+            onLocationChange={setSearchLocation}
             onNext={() => setStep(2)}
             savedOutings={loadSavedOutings()}
             onRestore={(outing) => {
@@ -183,6 +211,7 @@ export function PlannerApp() {
         ) : step === 2 ? (
           <Step2StopBuilder
             area={area}
+            location={searchLocation}
             stops={stops}
             onStopsChange={handleStopsChange}
             onNext={() => setStep(3)}
@@ -204,7 +233,11 @@ export function PlannerApp() {
             stopVisits={stopVisits}
             needs={needs}
             researchResults={researchResults}
+            assessments={assessments}
             onResultsChange={setResearchResults}
+            traces={agentTraces}
+            onTraceChange={handleTraceChange}
+            onProtocolOpen={() => setProtocolOpen(true)}
             onNext={() => setStep(5)}
             onBack={() => setStep(3)}
           />
@@ -213,6 +246,7 @@ export function PlannerApp() {
             stops={stops}
             needs={needs}
             researchResults={researchResults}
+            assessments={assessments}
             emailDrafts={emailDrafts}
             onEmailDraftsChange={setEmailDrafts}
             onNext={() => setStep(6)}
@@ -225,6 +259,7 @@ export function PlannerApp() {
             stopVisits={stopVisits}
             needs={needs}
             researchResults={researchResults}
+            assessments={assessments}
             emailDrafts={emailDrafts}
             onBack={() => setStep(5)}
             onStartOver={handleStartOver}
@@ -240,6 +275,12 @@ export function PlannerApp() {
           />
         )}
       </main>
+      <ProtocolInspector
+        open={protocolOpen}
+        onClose={() => setProtocolOpen(false)}
+        evidence={[]}
+        traces={Object.values(agentTraces)}
+      />
     </div>
   );
 }

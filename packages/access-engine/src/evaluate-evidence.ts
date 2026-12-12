@@ -15,6 +15,7 @@
  * - Preserves all claims; never silently drops conflicting evidence.
  */
 
+import { quoteSupportsProperty } from '@accessrelay/contracts';
 import type {
   CheckStatus,
   EvidenceClaim,
@@ -36,6 +37,7 @@ export const EVIDENCE_REASON_CODES = [
   'STEP_PRESENT',
   'FACILITY_UNAVAILABLE',
   'UNSUPPORTED_REQUIREMENT',
+  'CLAIM_NOT_SPECIFIC',
 ] as const;
 
 export type EvidenceReasonCode = (typeof EVIDENCE_REASON_CODES)[number];
@@ -83,6 +85,31 @@ function claimsForProperty(record: VenueEvidenceRecord, property: EvidenceProper
     .filter(({ claim }) => claim.property === property && claim.state === 'known');
 }
 
+/** Properties whose affirmative website quotes must explicitly say the thing (see claim-rules). */
+const STRICT_AFFIRMATIVE_PROPERTIES: ReadonlySet<EvidenceProperty> = new Set<EvidenceProperty>([
+  'step_free_entrance',
+  'accessible_toilet',
+  'toilet_grab_rails',
+  'accessible_parking',
+  'ramp_access',
+  'lift_state',
+]);
+
+/**
+ * A grounded affirmative claim from a public website only counts when its quote explicitly
+ * supports the property. Staff-confirmed claims, listing flags and structured peer claims are
+ * not re-judged here.
+ */
+function qualifiesAsAffirmative(claim: EvidenceClaim): boolean {
+  if (!STRICT_AFFIRMATIVE_PROPERTIES.has(claim.property)) return true;
+  if (!isAffirmativeValue(claim.value)) return true;
+  if (claim.verificationState !== 'grounded_quote' || claim.sourceType !== 'official_website') return true;
+  return quoteSupportsProperty(claim.property, claim.supportingQuote, {
+    observedOrPublishedAt: claim.observedOrPublishedAt,
+    appliesFrom: claim.appliesFrom ?? null,
+  }).ok;
+}
+
 /** Separate grounded claims from listing-flag claims. */
 function partitionClaims(indexed: IndexedClaim[]): {
   grounded: IndexedClaim[];
@@ -109,9 +136,20 @@ export function evaluateBooleanProperty(
   record: VenueEvidenceRecord,
 ): EvidenceCheck {
   const known = claimsForProperty(record, property);
-  const { grounded, listingFlags } = partitionClaims(known);
+  const partitioned = partitionClaims(known);
+  const unspecific = partitioned.grounded.filter(({ claim }) => !qualifiesAsAffirmative(claim));
+  const grounded = partitioned.grounded.filter(({ claim }) => qualifiesAsAffirmative(claim));
+  const { listingFlags } = partitioned;
 
   if (grounded.length === 0 && listingFlags.length === 0) {
+    if (unspecific.length > 0) {
+      return {
+        requirementId,
+        status: 'unknown',
+        reasonCode: 'CLAIM_NOT_SPECIFIC',
+        claimIndices: unspecific.map(({ index }) => index),
+      };
+    }
     return {
       requirementId,
       status: 'unknown',
@@ -299,17 +337,18 @@ export function evaluateEvidence(
         break;
       }
       case 'unassessed': {
-        const text = requirement.text.toLowerCase();
-        if (text.includes('lift')) {
+        // Only an explicitly tagged facility is assessed. Free-text notes are never
+        // keyword-matched against lift / parking / ramp evidence.
+        if (requirement.facility === 'lift') {
           check = evaluateBooleanProperty(requirement.id, 'lift_state', 'FACILITY_UNAVAILABLE', record);
-        } else if (text.includes('parking')) {
+        } else if (requirement.facility === 'parking') {
           check = evaluateBooleanProperty(
             requirement.id,
             'accessible_parking',
             'FACILITY_UNAVAILABLE',
             record,
           );
-        } else if (text.includes('ramp')) {
+        } else if (requirement.facility === 'ramp') {
           check = evaluateBooleanProperty(requirement.id, 'ramp_access', 'FACILITY_UNAVAILABLE', record);
         } else {
           check = {
@@ -351,6 +390,22 @@ export function evaluateEvidence(
   if (hasListingUnavailable) {
     caveats.push(
       'Google Places listing reports this venue is not wheelchair accessible — verify before visiting.',
+    );
+  }
+  if (checks.some((c) => c.reasonCode === 'CLAIM_NOT_SPECIFIC')) {
+    caveats.push(
+      'The venue\'s wording was too general to confirm one or more needs (for example galleries rather than the entrance, or access for children with additional needs rather than wheelchair users). Ask the venue directly.',
+    );
+  }
+  const liftRequested = profile.requirements.some(
+    (r) => r.kind === 'unassessed' && r.facility === 'lift',
+  );
+  if (
+    liftRequested &&
+    record.claims.some((c) => c.property === 'lift_present' && c.state === 'known' && c.value === true)
+  ) {
+    caveats.push(
+      'The venue mentions a lift, but whether it is operating on your visit day is not published. Confirm before you travel.',
     );
   }
   if (hasMissing) {

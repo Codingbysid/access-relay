@@ -88,6 +88,11 @@ async function main() {
       llmPath: path.join(dest, 'runtime/llm.js'),
       enginePath: path.join(dest, 'runtime/engine.js'),
     });
+    await applyBoundedGraphTurnPatch({
+      llmPath: path.join(dest, 'runtime/llm.js'),
+      enginePath: path.join(dest, 'runtime/engine.js'),
+      runnerPath: path.join(dest, 'runtime/runner.js'),
+    });
 
     if (site.publisherId) {
       await writeVenueActions(dest, site);
@@ -454,6 +459,154 @@ async function applyFundedSessionBearerPatch({ llmPath, enginePath }) {
   await writeFile(enginePath, engine);
 }
 
+/**
+ * AccessRelay patch 0004: bounded, abortable graph turns.
+ *
+ * - Engine.runTurn accepts { signal, limits, runId }. limits override the
+ *   composition budget (maxAgentCalls, maxRemoteCalls, maxModelCalls, deadlineMs).
+ * - Every model call consumes a model budget and honours the run AbortSignal,
+ *   so a cancelled or runaway graph stops spending funded inference.
+ * - The funded gateway receives X-AccessRelay-Run-Id so the per-run call and
+ *   token caps apply to one graph turn instead of every call being its own run.
+ */
+async function applyBoundedGraphTurnPatch({ llmPath, enginePath, runnerPath }) {
+  const replaceOnce = (source, needle, replacement, label) => {
+    if (!source.includes(needle)) {
+      throw new Error(`bounded graph patch target missing: ${label}`);
+    }
+    return source.replace(needle, () => replacement);
+  };
+
+  let llm = await readFile(llmPath, 'utf8');
+  llm = replaceOnce(
+    llm,
+    'constructor({ baseUrl, apiKey, trace, mock, publisherFunded, fundedSessionFetcher }) {',
+    'constructor({ baseUrl, apiKey, trace, mock, publisherFunded, fundedSessionFetcher, runIdProvider }) {',
+    'llm ctor signature',
+  );
+  llm = replaceOnce(
+    llm,
+    '    this.fundedSessionToken = "";\n  }',
+    `    this.fundedSessionToken = "";
+    // AccessRelay patch 0004: run id for per-run quota on the funded gateway.
+    this.runIdProvider = typeof runIdProvider === "function" ? runIdProvider : null;
+  }
+
+  /** X-AccessRelay-Run-Id, sent only to the AccessRelay funded inference base. */
+  runIdHeader() {
+    if (!this.publisherFunded || !this.isFundedInferenceBase() || !this.runIdProvider) return {};
+    const runId = String(this.runIdProvider() || "").trim();
+    return /^[A-Za-z0-9._:-]{1,128}$/.test(runId) ? { "X-AccessRelay-Run-Id": runId } : {};
+  }`,
+    'llm ctor body',
+  );
+  llm = replaceOnce(
+    llm,
+    '        ...(await this.authorizationHeader()),\n      };',
+    '        ...(await this.authorizationHeader()),\n        ...this.runIdHeader(),\n      };',
+    'llm headers',
+  );
+  await writeFile(llmPath, llm);
+
+  let runner = await readFile(runnerPath, 'utf8');
+  runner = replaceOnce(
+    runner,
+    '  if (now >= composition.deadline) return "the composition deadline was reached";',
+    '  if (composition.signal?.aborted) return "the run was cancelled";\n  if (now >= composition.deadline) return "the composition deadline was reached";',
+    'runner remote budget',
+  );
+  runner = replaceOnce(
+    runner,
+    '  if (now >= composition.deadline) return "the 90-second query deadline was reached";',
+    '  if (composition.signal?.aborted) return "the run was cancelled";\n  if (now >= composition.deadline) return "the query deadline was reached";',
+    'runner agent budget',
+  );
+  runner = replaceOnce(
+    runner,
+    'export function consumeAgentBudget(composition, now = Date.now()) {',
+    `// AccessRelay patch 0004: strict per-turn model-call limit and cancellation.
+export function consumeModelBudget(composition, now = Date.now()) {
+  if (!composition) return null;
+  if (composition.signal?.aborted) return "the run was cancelled";
+  if (now >= composition.deadline) return "the query deadline was reached";
+  if (Number.isFinite(composition.maxModelCalls) && (composition.modelCalls || 0) >= composition.maxModelCalls) {
+    return \`the per-query limit of \${composition.maxModelCalls} model calls was reached\`;
+  }
+  composition.modelCalls = (composition.modelCalls || 0) + 1;
+  return null;
+}
+
+function mergeAbortSignals(first, second) {
+  if (!first) return second;
+  if (!second) return first;
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+    return AbortSignal.any([first, second]);
+  }
+  const merged = new AbortController();
+  const forward = (source) => () => merged.abort(source.reason);
+  if (first.aborted) merged.abort(first.reason); else first.addEventListener("abort", forward(first), { once: true });
+  if (second.aborted) merged.abort(second.reason); else second.addEventListener("abort", forward(second), { once: true });
+  return merged.signal;
+}
+
+export function consumeAgentBudget(composition, now = Date.now()) {`,
+    'runner model budget insert',
+  );
+  runner = replaceOnce(
+    runner,
+    `      const attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
+        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));`,
+    `      ctx.composition?.signal?.throwIfAborted?.();
+      const modelBudgetReason = consumeModelBudget(ctx.composition);
+      if (modelBudgetReason) {
+        ctx.trace.note("composition_limit", {
+          parent: agentSpan, origin, agent: agentName, reason: modelBudgetReason, modelCalls: ctx.composition?.modelCalls,
+        });
+        throw new Error(\`Model call blocked: \${modelBudgetReason}.\`);
+      }
+      const attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
+        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal: mergeAbortSignals(signal, ctx.composition?.signal) }));`,
+    'runner model call',
+  );
+  await writeFile(runnerPath, runner);
+
+  let engine = await readFile(enginePath, 'utf8');
+  engine = replaceOnce(
+    engine,
+    '      fundedSessionFetcher: publisherFunded ? () => this.ensureFundedSessionToken(routerBase) : null,\n',
+    '      fundedSessionFetcher: publisherFunded ? () => this.ensureFundedSessionToken(routerBase) : null,\n      // AccessRelay patch 0004: one run id per graph turn.\n      runIdProvider: () => this.activeRunId || "",\n',
+    'engine llm run id',
+  );
+  engine = replaceOnce(
+    engine,
+    'async runTurn(userText, { slyData, interaction, _streamToken, _turnControl } = {}) {\n    if (!this.top) await this.loadTop();',
+    `async runTurn(userText, { slyData, interaction, _streamToken, _turnControl, signal, limits, runId } = {}) {
+    // AccessRelay patch 0004: cancelled turns never start; limits bound every graph.
+    signal?.throwIfAborted?.();
+    this.activeRunId = runId || "";
+    if (!this.top) await this.loadTop();`,
+    'engine runTurn signature',
+  );
+  engine = replaceOnce(
+    engine,
+    `          maxRemoteCalls: 4,
+          maxCallsPerPeer: 1,
+          agentCalls: 0,
+          maxAgentCalls: 24,
+          deadline: Date.now() + 90_000,`,
+    `          maxRemoteCalls: Number.isFinite(limits?.maxRemoteCalls) ? limits.maxRemoteCalls : 4,
+          maxCallsPerPeer: 1,
+          agentCalls: 0,
+          maxAgentCalls: Number.isFinite(limits?.maxAgentCalls) ? limits.maxAgentCalls : 24,
+          modelCalls: 0,
+          maxModelCalls: Number.isFinite(limits?.maxModelCalls) ? limits.maxModelCalls : Infinity,
+          signal: signal || null,
+          deadline: Date.now() + (Number.isFinite(limits?.deadlineMs) ? limits.deadlineMs : 90_000),`,
+    'engine composition',
+  );
+  await writeFile(enginePath, engine);
+}
+
 async function writeVenueActions(dest, site) {
   const shared = await readFile(path.join(root, 'networks/shared/venue-read-actions.js'), 'utf8');
   await writeFile(path.join(dest, 'venue-read-actions.js'), shared);
@@ -516,15 +669,21 @@ export function registerActions(actions) {
         visitDate: { type: 'string', minLength: 10, maxLength: 10 },
       },
     },
-    execute: async (args) => {
+    execute: async (args, ctx) => {
+      const signal = ctx && ctx.signal;
       const body = publicResearchBody(args);
       if (!body.officialWebsiteUrl) {
         throw new Error('officialWebsiteUrl is required.');
       }
+      // The page may expose { Authorization, 'X-AccessRelay-Run-Id' } for funded
+      // extraction. Without it the API uses keyword matching only (no Gemini spend).
+      const authHook = globalThis.__accessrelayResearchHeaders;
+      const extraHeaders = typeof authHook === 'function' ? authHook(body) || {} : {};
       const response = await fetch(RESEARCH_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...extraHeaders },
         body: JSON.stringify(body),
+        signal,
       });
       const payload = await response.json();
       if (!response.ok) {

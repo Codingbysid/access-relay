@@ -276,6 +276,81 @@ describe('POST /api/v1/places/search', () => {
   });
 });
 
+describe('POST /api/v1/places/search location context', () => {
+  beforeEach(() => {
+    quotaCounts.clear();
+    vi.stubGlobal('fetch', vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function search(body: Record<string, unknown>) {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ places: [MOCK_PLACE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const app = await buildServer({
+      config: makeConfig({ googlePlacesApiKey: 'test-key' }),
+      db: stubDb,
+      skipManifestValidation: true,
+    });
+    const response = await app.inject({ method: 'POST', url: '/api/v1/places/search', body });
+    const sent = vi.mocked(fetch).mock.calls[0]?.[1] as { body?: string } | undefined;
+    return { response, sent: sent?.body ? (JSON.parse(sent.body) as Record<string, unknown>) : null };
+  }
+
+  it('adds the area to the text query when no coordinates are shared', async () => {
+    const { response, sent } = await search({ query: 'cafe', area: 'Indiranagar, Bengaluru' });
+    expect(response.statusCode).toBe(200);
+    expect(sent?.['textQuery']).toBe('cafe, Indiranagar, Bengaluru');
+    expect(sent?.['locationBias']).toBeUndefined();
+    expect((JSON.parse(response.body) as { locationContext: { mode: string } }).locationContext.mode).toBe('area_text');
+  });
+
+  it('does not repeat an area the query already names', async () => {
+    const { sent } = await search({ query: 'Cafe in indiranagar, bengaluru', area: 'Indiranagar, Bengaluru' });
+    expect(sent?.['textQuery']).toBe('Cafe in indiranagar, bengaluru');
+  });
+
+  it('sends a coarsened locationBias circle when coordinates are shared', async () => {
+    const { response, sent } = await search({
+      query: 'museum',
+      area: 'Using your current location',
+      location: { lat: 12.97162, lng: 77.59461 },
+    });
+    expect(sent?.['textQuery']).toBe('museum');
+    expect(sent?.['locationBias']).toEqual({
+      circle: { center: { latitude: 12.97, longitude: 77.59 }, radius: 20000 },
+    });
+    expect((JSON.parse(response.body) as { locationContext: { mode: string } }).locationContext.mode).toBe('coordinates');
+  });
+
+  it('clamps the bias radius and rejects invalid coordinates', async () => {
+    const clamped = await search({ query: 'museum', location: { lat: 1, lng: 1, radiusMeters: 9_000_000 } });
+    expect((clamped.sent?.['locationBias'] as { circle: { radius: number } }).circle.radius).toBe(50000);
+
+    const app = await buildServer({
+      config: makeConfig({ googlePlacesApiKey: 'test-key' }),
+      db: stubDb,
+      skipManifestValidation: true,
+    });
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/api/v1/places/search',
+      body: { query: 'museum', location: { lat: 123, lng: 1 } },
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('flags a brand-wide homepage website on mapped places', () => {
+    expect(mapRawPlace({ id: 'a', websiteUri: 'https://brand.com/' })?.websiteIsBrandWide).toBe(true);
+    expect(mapRawPlace({ id: 'a', websiteUri: 'https://brand.com/stores/indiranagar' })?.websiteIsBrandWide).toBe(false);
+  });
+});
+
 describe('GET /api/v1/places/:placeId', () => {
   beforeEach(() => {
     quotaCounts.clear();

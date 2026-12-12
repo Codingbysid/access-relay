@@ -2,8 +2,9 @@
 
 Illustrative café / venue accessibility imagery used in [VALIDATION.md](../../VALIDATION.md) §4b.
 
-**Provenance:** Real photography (Unsplash / Wikimedia / field typology stills from
-`Downloads/pics`). See [`CREDITS.md`](CREDITS.md). These files are **not** live
+**Provenance:** illustrative typology images. Source and licence are recorded per file in
+[`CREDITS.md`](CREDITS.md), and most are marked **unverified**. They are **not** a physical audit
+of any venue. These files are **not** live
 `operator_reported` / `measured` facts in the Cloud Run API, and they are **not**
 the synthetic `museum-demo` / café demo publishers.
 

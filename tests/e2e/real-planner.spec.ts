@@ -97,7 +97,7 @@ test.describe('real-venue planner', () => {
     expect(researchCalls).toBe(0);
 
     await page.getByRole('button', { name: 'Approve & start research' }).click();
-    await expect(page.getByText('Deterministic fallback')).toBeVisible();
+    await expect(page.getByText('Deterministic direct API call (fallback)').first()).toBeVisible();
     await page.getByRole('button', { name: 'Draft staff emails →' }).click();
     await expect(page.getByText('Draft — not sent').first()).toBeVisible();
     const body = page.locator('textarea').first();
@@ -118,7 +118,7 @@ test.describe('real-venue planner', () => {
     await page.reload();
     await expect(page.getByRole('button', { name: 'Resume saved outing' })).toBeVisible();
     await page.getByRole('button', { name: 'Resume saved outing' }).click();
-    await expect(page.getByText('Deterministic fallback')).toBeVisible();
+    await expect(page.getByText('Deterministic direct API call (fallback)').first()).toBeVisible();
     await page.getByRole('button', { name: 'Draft staff emails →' }).click();
     await page.getByRole('button', { name: 'Save & export →' }).click();
     await page.getByRole('button', { name: /Delete saved outing/i }).click();

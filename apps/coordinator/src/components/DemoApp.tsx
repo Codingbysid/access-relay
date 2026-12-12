@@ -14,6 +14,9 @@ import { buildStops, MUSEUM_ORIGIN, type CafeBranchId } from '../lib/config.js';
 import { buildItineraryExport, downloadJson, downloadTextReport } from '../lib/export.js';
 import { fundedChatSmoke, mintFundedSession, type FundedSession } from '../lib/funded.js';
 import { loadStopsViaPeerBridge, type PeerLoadHandle } from '../lib/peer-fetch.js';
+import { resolveInferenceMode } from '../lib/planner-runtime.js';
+import { summarizeTraces, type AgentExecutionTrace } from '../lib/agent-trace.js';
+import { AgentTracePanel } from './AgentTracePanel.js';
 import {
   buildProfile,
   DEFAULT_REQUIREMENT_DRAFTS,
@@ -51,6 +54,7 @@ export function DemoApp() {
   const [diffDismissed, setDiffDismissed] = useState(false);
   const [lastEvaluatedAt, setLastEvaluatedAt] = useState<string>(() => new Date().toISOString());
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
+  const [traces, setTraces] = useState<AgentExecutionTrace[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState(
@@ -199,11 +203,18 @@ export function DemoApp() {
     setError(null);
     setDiffDismissed(false);
     setEvents([]);
+    setTraces([]);
     setStatusMessage(mode === 'refresh' ? 'Refreshing via peer bridges…' : 'Loading via peer bridges…');
     const evaluationTime = new Date().toISOString();
     setLastEvaluatedAt(evaluationTime);
 
+    // Funded inference or BYOK drives the published agent graph; otherwise the run is
+    // labelled "Deterministic direct bridge (fallback)" in events and the trace.
+    const inference = await resolveInferenceMode();
+
     const handle = loadStopsViaPeerBridge({
+      inference,
+      onTrace: (trace) => setTraces((prev) => [...prev, trace]),
       stops: stops.map((stop) => ({
         stopId: stop.stopId,
         label: stop.label,
@@ -660,9 +671,12 @@ export function DemoApp() {
 
               <details className="activity-drawer">
                 <summary>
-                  <span>Agent activity ({events.length} sanitized events)</span>
+                  <span>
+                    Agent activity ({events.length} sanitized events · {summarizeTraces(traces)})
+                  </span>
                   <span className="stop-sub">See how this plan was checked</span>
                 </summary>
+                <AgentTracePanel traces={traces} />
                 <pre id="trace-log">
                   {events.length ? JSON.stringify(events, null, 2) : 'No run yet.'}
                 </pre>
@@ -689,6 +703,7 @@ export function DemoApp() {
         open={protocolOpen}
         onClose={() => setProtocolOpen(false)}
         evidence={evidence}
+        traces={traces}
       />
     </div>
   );

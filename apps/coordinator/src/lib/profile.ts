@@ -132,6 +132,7 @@ export function buildProfile(
         kind: 'unassessed',
         text: draft.text?.trim() || 'Unspecified need',
         required: draft.required,
+        ...(draft.facility ? { facility: draft.facility } : {}),
       });
     }
   }

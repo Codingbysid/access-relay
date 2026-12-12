@@ -378,7 +378,10 @@ function semanticEvidenceClaimIssues(claim: EvidenceClaim, index: number): strin
   if (
     claim.sourceType === 'google_places' &&
     claim.verificationState === 'listing_flag' &&
-    (claim.property === 'clear_width_cm' || claim.property === 'ramp_access' || claim.property === 'lift_state') &&
+    (claim.property === 'clear_width_cm' ||
+      claim.property === 'ramp_access' ||
+      claim.property === 'lift_state' ||
+      claim.property === 'lift_present') &&
     claim.state === 'known'
   ) {
     issues.push(

@@ -8,7 +8,8 @@
   "patches": [
     "vendor/patches/0001-abortable-remote-fetch.patch (applied at agents:build copy time to sites/*/runtime/remote.js; vendor/ tree stays pristine)",
     "vendor/patches/0002-pause-deadline-during-consent.patch (applied at agents:build copy time to sites/*/runtime/engine.js; vendor/ tree stays pristine)",
-    "vendor/patches/0003-funded-session-bearer.patch (applied at agents:build copy time to sites/*/runtime/llm.js + engine.js; vendor/ tree stays pristine)"
+    "vendor/patches/0003-funded-session-bearer.patch (applied at agents:build copy time to sites/*/runtime/llm.js + engine.js; vendor/ tree stays pristine)",
+    "vendor/patches/0004-bounded-abortable-graph-turns.patch (applied at agents:build copy time to sites/*/runtime/llm.js + engine.js + runner.js: AbortSignal, per-turn agent/model/partner limits, run id header; vendor/ tree stays pristine)"
   ],
   "files": [
     {

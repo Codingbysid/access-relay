@@ -121,6 +121,7 @@ export const requirementProfileSchema = {
               kind: { const: 'unassessed' },
               text: { type: 'string', minLength: 1, maxLength: 2000 },
               required: { type: 'boolean' },
+              facility: { type: 'string', enum: ['lift', 'parking', 'ramp'] },
             },
           },
         ],
@@ -145,6 +146,7 @@ export const EVIDENCE_PROPERTIES = [
   'accessible_toilet',
   'toilet_grab_rails',
   'lift_state',
+  'lift_present',
   'accessible_parking',
   'ramp_access',
 ] as const;
@@ -205,6 +207,7 @@ export const evidenceClaimSchema = {
     appliesFrom: isoDateTimeOrNullSchema,
     appliesUntil: isoDateTimeOrNullSchema,
     verificationState: { type: 'string', enum: EVIDENCE_VERIFICATION_STATES },
+    extractionMethod: { type: 'string', enum: ['gemini_grounded', 'heuristic_fallback'] },
   },
 } as const;
 

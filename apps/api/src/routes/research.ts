@@ -112,11 +112,12 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
       }
 
       // Cancel in-flight fetches and model calls if the client disconnects before we reply.
+      // Attach to reply.raw (not request.raw, whose 'close' fires as soon as POST body parsing finishes).
       const abort = new AbortController();
       const onClose = () => {
         if (!reply.raw.writableFinished) abort.abort(new Error('client closed request'));
       };
-      request.raw.on('close', onClose);
+      reply.raw.on('close', onClose);
 
       try {
         const result = await researchVenueFacts(
@@ -141,7 +142,7 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
           ...result,
         });
       } finally {
-        request.raw.off('close', onClose);
+        reply.raw.off('close', onClose);
       }
     });
   };

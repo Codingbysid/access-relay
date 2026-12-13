@@ -6,6 +6,8 @@ import {
 } from '../services/venue-research.js';
 import { ApiError } from '../errors.js';
 import type { AppConfig } from '../config.js';
+import type { Db } from '../db.js';
+import { buildServer } from '../server.js';
 
 function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
@@ -384,5 +386,49 @@ describe('researchVenueFacts', () => {
     );
     expect(result.extractionMode).toBe('heuristic_fallback');
     expect(result.warnings.some((w) => /No funded inference session/i.test(w))).toBe(true);
+  });
+});
+
+describe('POST /api/v1/research/venue-facts HTTP socket lifecycle', () => {
+  it('does not abort in-flight venue fetches after POST body parsing finishes on a real socket', async () => {
+    let signalWasAborted = false;
+    const fetchImpl = vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      if (init?.signal?.aborted) {
+        signalWasAborted = true;
+        throw new Error('The operation was aborted');
+      }
+      return new Response('<p>The main entrance is step-free.</p>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    });
+
+    const app = await buildServer({
+      config: testConfig(),
+      db: {} as Db,
+      skipManifestValidation: true,
+      researchDeps: {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        resolveHostname: async () => ['203.0.113.10'],
+      },
+    });
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      const response = await fetch(`${address}/api/v1/research/venue-facts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          venueName: 'City Museum',
+          officialWebsiteUrl: 'https://museum.example/accessibility',
+        }),
+      });
+      expect(response.status).toBe(200);
+      expect(signalWasAborted).toBe(false);
+      const body = (await response.json()) as { claims: Array<{ property: string; state: string }> };
+      expect(body.claims.some((c) => c.property === 'step_free_entrance' && c.state === 'known')).toBe(true);
+    } finally {
+      await app.close();
+    }
   });
 });

@@ -4,6 +4,7 @@ import {
   discoverSameOriginAccessLinks,
   htmlToPlainText,
   isBlockedIpAddress,
+  orderValidatedIpsIpv4First,
   pinnedFetch,
   safeFetchText,
 } from './ssrf.js';
@@ -194,6 +195,30 @@ describe('pinnedFetch (DNS rebinding defence)', () => {
       expect(response.status).toBe(200);
       expect(await response.text()).toBe('<p>pinned ok</p>');
       expect(seenHosts[0]).toBe(`rebind.invalid:${port}`);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('orders validated IPv4 addresses ahead of IPv6 for Cloud Run egress', async () => {
+    expect(
+      orderValidatedIpsIpv4First(['2620:127:f00f:e::', '23.227.38.74', '2001:db8::1', '198.51.100.1']),
+    ).toEqual(['23.227.38.74', '198.51.100.1', '2620:127:f00f:e::', '2001:db8::1']);
+
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ipv4-first-ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      // Nothing listens on ::1; IPv4-first ordering ensures 127.0.0.1 is tried first.
+      const response = await pinnedFetch(['::1', '127.0.0.1'])(`http://rebind.invalid:${port}/`, {
+        method: 'GET',
+        redirect: 'manual',
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('ipv4-first-ok');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

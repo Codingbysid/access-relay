@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { ApiError } from '../errors.js';
 
 const MAX_REDIRECTS = 3;
-const DEFAULT_TIMEOUT_MS = 8_000;
+const DEFAULT_TIMEOUT_MS = 12_000;
 const DEFAULT_MAX_BYTES = 1_000_000;
 const ALLOWED_CONTENT_TYPES = ['text/html', 'text/plain', 'application/xhtml+xml'];
 
@@ -164,12 +164,18 @@ async function readBodyLimited(response: Response, maxBytes: number): Promise<st
   return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
 }
 
+/** Order validated IPs with IPv4 addresses before IPv6 so egress environments without IPv6 routes don't stall. */
+export function orderValidatedIpsIpv4First(ips: string[]): string[] {
+  return [...ips].sort((a, b) => (isIP(a) === 4 ? 0 : 1) - (isIP(b) === 4 ? 0 : 1));
+}
+
 /**
  * Open the connection to the exact IP addresses that passed the SSRF check, so a second
  * DNS lookup (DNS rebinding) cannot swap in a private address between check and connect.
  * TLS SNI and the Host header still use the original hostname.
  */
 export function pinnedFetch(validatedIps: string[]): typeof fetch {
+  const orderedIps = orderValidatedIpsIpv4First(validatedIps);
   return (async (input: string | URL | { url: string }, init?: RequestInit): Promise<Response> => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     const transport = url.protocol === 'https:' ? https : http;
@@ -186,15 +192,19 @@ export function pinnedFetch(validatedIps: string[]): typeof fetch {
           headers: (init?.headers as Record<string, string> | undefined) ?? {},
           servername: isIP(url.hostname) ? undefined : url.hostname,
           lookup: (_hostname, options, callback) => {
-            const address = validatedIps[index % validatedIps.length]!;
-            index += 1;
-            const family = isIP(address) === 6 ? 6 : 4;
             if (options && typeof options === 'object' && 'all' in options && options.all) {
+              const allAddresses = orderedIps.map((addr) => ({
+                address: addr,
+                family: isIP(addr) === 6 ? 6 : 4,
+              }));
               (callback as unknown as (e: Error | null, a: Array<{ address: string; family: number }>) => void)(
                 null,
-                [{ address, family }],
+                allAddresses,
               );
             } else {
+              const address = orderedIps[index % orderedIps.length]!;
+              index += 1;
+              const family = isIP(address) === 6 ? 6 : 4;
               callback(null, address, family);
             }
           },

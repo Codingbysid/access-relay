@@ -106,10 +106,10 @@ Privacy guarantee: structured visitor requirements stay in the tab. Deterministi
 
 ## Verification & Current Test Status
 
-Latest local run (2026-12-12, branch `fix/audit-sprint-1-2`, uncommitted working tree):
+Latest local run (2026-12-13, branch `main`):
 
 - `pnpm typecheck`: 7 packages/apps pass (`tsc --noEmit`)
-- `pnpm test`: **291** Vitest tests pass across **32** files
+- `pnpm test`: **292** Vitest tests pass across **32** files
 - `pnpm test:integration`: **34** PostgreSQL integration tests pass across **4** files (local PostgreSQL)
 - `CI=1 pnpm test:e2e`: **16** Chromium Playwright tests pass across 4 spec files. These run the built planner against **stubbed** network responses (Places, research API, funded session and model gateway), so they prove browser behaviour and the runtime wiring, **not** live production services.
 - `pnpm agents:check`: 11 vendored upstream checksums matched; 4 runtime patches recorded

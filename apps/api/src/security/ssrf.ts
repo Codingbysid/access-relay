@@ -287,6 +287,10 @@ export async function safeFetchText(
           'DEPENDENCY_UNAVAILABLE',
           `Failed to fetch ${current.href}: ${error instanceof Error ? error.message : String(error)}`,
           502,
+          {
+            code: 'UPSTREAM_FETCH_FAILED',
+            reason: controller.signal.aborted ? 'timed out' : 'network error',
+          },
         );
       }
 
@@ -313,6 +317,7 @@ export async function safeFetchText(
           'DEPENDENCY_UNAVAILABLE',
           `Upstream returned HTTP ${response.status} for ${current.href}.`,
           502,
+          { code: 'UPSTREAM_HTTP_STATUS', upstreamStatus: response.status },
         );
       }
 
@@ -338,7 +343,7 @@ export async function safeFetchText(
             ? `Timed out reading the response body from ${current.href}.`
             : `Failed reading the response body from ${current.href}.`,
           502,
-          { code: 'SSRF_BODY_TIMEOUT' },
+          { code: 'SSRF_BODY_TIMEOUT', reason: 'timed out' },
         );
       }
       return {
@@ -410,6 +415,28 @@ function accessLinkScore(href: string, raw: string): number {
   return 10;
 }
 
+/**
+ * Resolve a link against `baseUrl` and canonicalise it for de-duplication: fragments are
+ * stripped (`/accessibility#contact-us` is the same page as `/accessibility`) and a trailing
+ * slash is dropped. Fragment-only, non-http(s), mailto/tel/javascript/data links return null.
+ */
+export function normalizeSubpageUrl(rawHref: string, baseUrl: string): string | null {
+  const trimmed = rawHref.trim();
+  if (!trimmed || trimmed.startsWith('#')) return null;
+  if (/^(mailto:|tel:|javascript:|data:)/i.test(trimmed)) return null;
+  try {
+    const resolved = new URL(trimmed, baseUrl);
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return null;
+    resolved.hash = '';
+    if (resolved.pathname.length > 1 && resolved.pathname.endsWith('/')) {
+      resolved.pathname = resolved.pathname.slice(0, -1);
+    }
+    return resolved.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function discoverSameOriginAccessLinks(
   html: string,
   baseUrl: string,
@@ -423,18 +450,18 @@ export function discoverSameOriginAccessLinks(
   let match: RegExpExecArray | null;
   while ((match = hrefRe.exec(html)) !== null) {
     const raw = match[1]?.trim();
-    if (!raw || raw.startsWith('#') || raw.startsWith('mailto:') || raw.startsWith('tel:')) continue;
-    let absolute: URL;
-    try {
-      absolute = new URL(raw, base);
-    } catch {
-      continue;
-    }
+    if (!raw) continue;
+    const normalized = normalizeSubpageUrl(raw, base.href);
+    if (!normalized) continue;
+    const absolute = new URL(normalized);
     if (absolute.origin !== base.origin) continue;
     if (!keywords.test(absolute.pathname) && !keywords.test(raw)) continue;
-    const href = absolute.href;
-    if (seen.has(href)) continue;
-    seen.add(href);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    // Fetch the link as published (minus its #fragment); only the de-duplication key drops the slash.
+    const fetchUrl = new URL(raw, base);
+    fetchUrl.hash = '';
+    const href = fetchUrl.href;
     scored.push({ href, score: accessLinkScore(href, raw) });
   }
   scored.sort((a, b) => b.score - a.score);

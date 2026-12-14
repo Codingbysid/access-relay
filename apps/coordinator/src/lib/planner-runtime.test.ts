@@ -205,3 +205,40 @@ describe('researchThroughPlanner', () => {
     expect(summary).not.toContain('step-free');
   });
 });
+
+describe('blocked venue websites', () => {
+  const blocked: ResearchApiResult = {
+    schemaVersion: '1.0',
+    officialWebsiteUrl: 'https://www.britishmuseum.org/visit/accessibility-museum',
+    pagesFetched: [],
+    claims: [],
+    contactEmail: null,
+    contactPageUrl: null,
+    extractionMode: 'none',
+    warnings: ['This website blocks automated access checks (HTTP 403). Open the official website directly or ask venue staff in Step 5.'],
+    emailDomainMatchesWebsite: null,
+    fetchStatus: 'blocked_by_site',
+    retrievedAt: '2026-12-14T10:00:00.000Z',
+  };
+
+  it('is a valid research result and the model is told it was blocked, not that nothing was found', () => {
+    expect(summarizeResearchForModel(blocked)).toMatchObject({
+      ok: true,
+      claimsFound: 0,
+      pagesRead: 0,
+      fetchStatus: 'blocked_by_site',
+    });
+  });
+
+  it('flows through researchThroughPlanner as a successful structured response (no exception path)', async () => {
+    const direct = vi.fn(async () => ({ ok: true as const, result: blocked }));
+    // No inference available -> the labelled direct-API path is used.
+    const out = await researchThroughPlanner(
+      { officialWebsiteUrl: blocked.officialWebsiteUrl, venueName: 'British Museum' },
+      undefined,
+      { directResearch: direct as never },
+    );
+    expect(out.response).toEqual({ ok: true, result: blocked });
+  });
+});
+

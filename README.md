@@ -109,13 +109,128 @@ Privacy guarantee: structured visitor requirements stay in the tab. Deterministi
 Latest local run (2026-12-14, branch `main`):
 
 - `pnpm typecheck`: 7 packages/apps pass (`tsc --noEmit`)
-- `pnpm test`: **320** Vitest unit tests pass across **34** files
+- `pnpm test`: **341** Vitest unit tests pass across **35** files
 - `pnpm test:integration`: **37** PostgreSQL integration tests pass across **4** files (local PostgreSQL)
-- `CI=1 pnpm test:e2e`: **19** Chromium Playwright E2E tests pass across 4 spec files. E2E uses **stubbed network fixtures**: these run the built planner against **stubbed** network responses (Places, research API, funded session and model gateway), so they prove browser behaviour and the runtime wiring, **not** live production services.
+- `CI=1 pnpm test:e2e`: **20** Chromium Playwright E2E tests pass across 4 spec files. E2E uses **stubbed network fixtures**: these run the built planner against **stubbed** network responses (Places, research API, funded session and model gateway), so they prove browser behaviour and the runtime wiring, **not** live production services.
 - `pnpm agents:check`: 11 vendored upstream checksums matched; 4 runtime patches recorded
 - `pnpm build`: exits 0
 
 Live production checks (real Gemini, Cloud Run, partner origins) are **not** part of this suite.
+
+### Partner validation (`check_partner.mjs`)
+
+The official validator from `cognizant-ai-labs/agentic-web` (vendored at `vendor/agentic-web/skills/agentify-website/scripts/check_partner.mjs`) was run on 2026-12-14 against the three live Vercel origins. The command takes the partner network URL, which ends in the network name (no `.network.json`). All three exited `0` and printed `OK: … can be called from other sites.` Output is verbatim:
+
+<details><summary><code>https://coordinator-peach.vercel.app/accessrelay_planner</code> — OK (exit 0)</summary>
+
+```text
+$ node check_partner.mjs https://coordinator-peach.vercel.app/accessrelay_planner
+Partner network: https://coordinator-peach.vercel.app/accessrelay_planner
+Caller origin: any site. Pass --origin <this site's origin> to check yours.
+Read: https://coordinator-peach.vercel.app/agent-manifest.json (200)
+Read: https://coordinator-peach.vercel.app/accessrelay_planner.network.json (200)
+Read: https://coordinator-peach.vercel.app/links.json (200)
+Read: https://coordinator-peach.vercel.app/bridge/action-bridge.html (200)
+Read: https://coordinator-peach.vercel.app/runtime/action-bridge.js (200)
+Read: https://coordinator-peach.vercel.app/bridge/agent-manifest.json (200)
+Read: https://coordinator-peach.vercel.app/bridge/bridge-actions.js (200)
+
+What the partner's network can reach. It runs in this site's visitor's browser, on the visitor's key, and its instructions read every request.
+Its bridge loads https://coordinator-peach.vercel.app/bridge/bridge-actions.js. The partner's agents get the reads in it that list this site's origin or "*" in callerOrigins and are in the partner's actions.agentTools. Each runs in a hidden frame on the partner's origin.
+Its front agent's instructions start: "You are the assistant on the AccessRelay Planner website. You help visitors collect published venue access facts from approved partners."
+It runs on the visitor's model, or else this site's front-agent model, within this site's step limit. Below are the models it names:
+  - outing_coordinator (front agent): model gemini-3.8-flash, max_steps 10
+      nothing beyond the partner's own agents
+  - venue_researcher: model gemini-3.8-flash, max_steps 10
+      partner network https://museum-five-sable.vercel.app/museum_access (asks the visitor first)
+      partner network https://cafes-steel.vercel.app/cafe_access (asks the visitor first)
+  links.json: none
+
+A site that calls this network adds:
+  allowed_peers in agent-manifest.json: "https://coordinator-peach.vercel.app"
+  tools of the calling agent: "https://coordinator-peach.vercel.app/accessrelay_planner"
+  link_labels in the .hocon: "https://coordinator-peach.vercel.app/accessrelay_planner": "AccessRelay Planner" (suggested; write your own)
+  Tool name the model sees: accessrelay_planner
+
+OK: https://coordinator-peach.vercel.app/accessrelay_planner can be called from other sites.
+
+```
+
+</details>
+
+<details><summary><code>https://museum-five-sable.vercel.app/museum_access</code> — OK (exit 0)</summary>
+
+```text
+$ node check_partner.mjs https://museum-five-sable.vercel.app/museum_access
+Partner network: https://museum-five-sable.vercel.app/museum_access
+Caller origin: any site. Pass --origin <this site's origin> to check yours.
+Read: https://museum-five-sable.vercel.app/agent-manifest.json (200)
+Read: https://museum-five-sable.vercel.app/museum_access.network.json (200)
+Read: https://museum-five-sable.vercel.app/links.json (200)
+Read: https://museum-five-sable.vercel.app/bridge/action-bridge.html (200)
+Read: https://museum-five-sable.vercel.app/runtime/action-bridge.js (200)
+Read: https://museum-five-sable.vercel.app/bridge/agent-manifest.json (200)
+Read: https://museum-five-sable.vercel.app/bridge/bridge-actions.js (200)
+
+What the partner's network can reach. It runs in this site's visitor's browser, on the visitor's key, and its instructions read every request.
+Its bridge loads https://museum-five-sable.vercel.app/bridge/bridge-actions.js. The partner's agents get the reads in it that list this site's origin or "*" in callerOrigins and are in the partner's actions.agentTools. Each runs in a hidden frame on the partner's origin.
+Its front agent's instructions start: "You are the assistant on the AccessRelay Museum website. You publish public access facts for demonstration museum venues."
+It runs on the visitor's model, or else this site's front-agent model, within this site's step limit. Below are the models it names:
+  - museum_access_assistant (front agent): model gemini-3.8-flash, max_steps 8
+      nothing beyond the partner's own agents
+  - museum_fact_reader: model gemini-3.8-flash, max_steps 8
+      nothing beyond the partner's own agents
+  links.json: none
+
+A site that calls this network adds:
+  allowed_peers in agent-manifest.json: "https://museum-five-sable.vercel.app"
+  tools of the calling agent: "https://museum-five-sable.vercel.app/museum_access"
+  link_labels in the .hocon: "https://museum-five-sable.vercel.app/museum_access": "AccessRelay Museum Assistant" (suggested; write your own)
+  Tool name the model sees: museum_access
+
+OK: https://museum-five-sable.vercel.app/museum_access can be called from other sites.
+
+```
+
+</details>
+
+<details><summary><code>https://cafes-steel.vercel.app/cafe_access</code> — OK (exit 0)</summary>
+
+```text
+$ node check_partner.mjs https://cafes-steel.vercel.app/cafe_access
+Partner network: https://cafes-steel.vercel.app/cafe_access
+Caller origin: any site. Pass --origin <this site's origin> to check yours.
+Read: https://cafes-steel.vercel.app/agent-manifest.json (200)
+Read: https://cafes-steel.vercel.app/cafe_access.network.json (200)
+Read: https://cafes-steel.vercel.app/links.json (200)
+Read: https://cafes-steel.vercel.app/bridge/action-bridge.html (200)
+Read: https://cafes-steel.vercel.app/runtime/action-bridge.js (200)
+Read: https://cafes-steel.vercel.app/bridge/agent-manifest.json (200)
+Read: https://cafes-steel.vercel.app/bridge/bridge-actions.js (200)
+
+What the partner's network can reach. It runs in this site's visitor's browser, on the visitor's key, and its instructions read every request.
+Its bridge loads https://cafes-steel.vercel.app/bridge/bridge-actions.js. The partner's agents get the reads in it that list this site's origin or "*" in callerOrigins and are in the partner's actions.agentTools. Each runs in a hidden frame on the partner's origin.
+Its front agent's instructions start: "You are the assistant on the AccessRelay Cafés website. You publish public access facts for two demonstration café branches."
+It runs on the visitor's model, or else this site's front-agent model, within this site's step limit. Below are the models it names:
+  - cafe_access_assistant (front agent): model gemini-3.8-flash, max_steps 8
+      nothing beyond the partner's own agents
+  - cafe_fact_reader: model gemini-3.8-flash, max_steps 8
+      nothing beyond the partner's own agents
+  links.json: none
+
+A site that calls this network adds:
+  allowed_peers in agent-manifest.json: "https://cafes-steel.vercel.app"
+  tools of the calling agent: "https://cafes-steel.vercel.app/cafe_access"
+  link_labels in the .hocon: "https://cafes-steel.vercel.app/cafe_access": "AccessRelay Cafés Assistant" (suggested; write your own)
+  Tool name the model sees: cafe_access
+
+OK: https://cafes-steel.vercel.app/cafe_access can be called from other sites.
+```
+
+</details>
+
+This checks each origin's published manifest, network file, `links.json` and action bridge as a calling browser reads them. It is not a live cross-author call and does not run the models.
+
 
 ```bash
 pnpm typecheck          # Type-check all workspace packages and apps

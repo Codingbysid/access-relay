@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EVIDENCE_PROPERTIES, EVIDENCE_SOURCE_TYPES, EVIDENCE_VERIFICATION_STATES, FACT_PROPERTIES, REASON_CODES, TOILET_FEATURES, type EvidenceClaim, type VenueEvidenceRecord } from './index.js';
+import { EVIDENCE_PROPERTIES, EVIDENCE_SOURCE_TYPES, EVIDENCE_VERIFICATION_STATES, FACT_PROPERTIES, REASON_CODES, TOILET_FEATURES, WEBSITE_FETCH_STATUSES, type EvidenceClaim, type VenueEvidenceRecord } from './index.js';
 import { accessFactSchema, accessSnapshotSchema, evidenceClaimSchema, venueEvidenceRecordSchema } from './schemas.js';
 import { MAX_PUBLIC_SNAPSHOT_BYTES, validateAccessSnapshot, validateRequirementProfile, validateVenueEvidenceRecord } from './validate.js';
 
@@ -295,6 +295,17 @@ describe('VenueEvidenceRecord validation', () => {
     ]);
     expect(evidenceClaimSchema.properties.property.enum).toEqual([...EVIDENCE_PROPERTIES]);
     expect(venueEvidenceRecordSchema.properties.schemaVersion).toMatchObject({ const: '1.0' });
+  });
+
+  it('accepts fetchStatus on an evidence record and rejects unknown values', () => {
+    for (const fetchStatus of WEBSITE_FETCH_STATUSES) {
+      expect(validateVenueEvidenceRecord(evidenceRecord({ fetchStatus, claims: [] })).ok).toBe(true);
+    }
+    expect(
+      validateVenueEvidenceRecord(evidenceRecord({ fetchStatus: 'banned' as 'ok', claims: [] })).ok,
+    ).toBe(false);
+    expect(evidenceClaimSchema).toBeDefined();
+    expect([...WEBSITE_FETCH_STATUSES]).toEqual(['ok', 'blocked_by_site', 'unreachable']);
   });
 
   it('accepts a valid evidence record', () => {

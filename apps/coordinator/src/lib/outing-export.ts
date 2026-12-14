@@ -6,7 +6,7 @@
  *   times, no free-text notes, and only generic questions derived from published coverage.
  * - Internal ids (need-step, MISSING_EVIDENCE…) are replaced with human-readable labels.
  */
-import type { EvidenceClaim, EvidenceProperty, StaffReplyLog } from '@accessrelay/contracts';
+import type { EvidenceClaim, EvidenceProperty, StaffReplyLog, WebsiteFetchStatus } from '@accessrelay/contracts';
 import { hoursForVisitDay } from './opening-hours.js';
 import {
   needLabel,
@@ -21,7 +21,12 @@ import type { StopAssessmentView } from './stop-assessment.js';
 import type { PlannerNeed, PlannerStop, StopVisit } from '../types.js';
 
 export type ExportStopResult =
-  | { status: 'success'; record: { claims: EvidenceClaim[] }; contactEmail: string | null; warnings?: string[] }
+  | {
+      status: 'success';
+      record: { claims: EvidenceClaim[]; fetchStatus?: WebsiteFetchStatus };
+      contactEmail: string | null;
+      warnings?: string[];
+    }
   | { status: 'error'; error: string }
   | { status: 'idle' | 'loading' };
 
@@ -111,7 +116,7 @@ export function questionsForStop(
     const question = questionForNeed(need, visit);
     if (!question || seen.has(question)) continue;
     seen.add(question);
-    out.push({ question, basis: reasonPlainEnglish(check, need, view.claims) });
+    out.push({ question, basis: reasonPlainEnglish(check, need, view.claims, view.fetchStatus) });
   }
   return out;
 }
@@ -195,6 +200,7 @@ export function buildExportJson(input: ExportInput): unknown {
         address: stop.address ?? null,
         officialWebsiteUrl: stop.officialWebsiteUrl ?? null,
         researchStatus: result?.status ?? 'idle',
+        websiteFetchStatus: success ? (success.record.fetchStatus ?? 'ok') : null,
         contactEmail: success?.contactEmail ?? null,
         publishedFindings: success ? exportedClaims(claimsFor(success, view, input.redact)) : [],
         actionableQuestionsToAskVenueStaff: questionsForStop(stop, input),
@@ -219,7 +225,7 @@ export function buildExportJson(input: ExportInput): unknown {
                 return {
                   need: need ? needLabel(need) : 'Requirement',
                   verdict: statusLabel(check.status),
-                  explanation: need ? reasonPlainEnglish(check, need, view.claims) : null,
+                  explanation: need ? reasonPlainEnglish(check, need, view.claims, view.fetchStatus) : null,
                   quote: claim?.supportingQuote || null,
                   sourceUrl: claim?.sourceUrl ?? null,
                 };
@@ -275,6 +281,13 @@ export function buildExportTxt(input: ExportInput): string {
         lines.push(`   Overall: ${statusLabel(view.assessment.status)}`);
         if (view.needsRefresh) lines.push(`   Note: research may be out of date — ${view.staleReasons.join(' ')}`);
       }
+      if (result.record.fetchStatus && result.record.fetchStatus !== 'ok') {
+        lines.push(
+          result.record.fetchStatus === 'blocked_by_site'
+            ? '   Website: blocks automated access checks — nothing was read from it.'
+            : '   Website: could not be reached automatically — nothing was read from it.',
+        );
+      }
       if (result.contactEmail) lines.push(`   Contact: ${result.contactEmail}`);
       if (!input.redact && view) {
         lines.push('   Your needs:');
@@ -282,7 +295,7 @@ export function buildExportTxt(input: ExportInput): string {
           const need = input.needs.find((n) => n.id === check.requirementId);
           const claim = claimsFor(result, view, false)[check.claimIndices[0] ?? -1];
           lines.push(`   - ${need ? needLabel(need) : 'Requirement'}: ${statusLabel(check.status)}`);
-          if (need) lines.push(`     ${reasonPlainEnglish(check, need, view.claims)}`);
+          if (need) lines.push(`     ${reasonPlainEnglish(check, need, view.claims, view.fetchStatus)}`);
           if (claim?.supportingQuote) lines.push(`     Quote: “${claim.supportingQuote}”`);
           if (claim?.sourceUrl) lines.push(`     Source: ${claim.sourceUrl}`);
         });

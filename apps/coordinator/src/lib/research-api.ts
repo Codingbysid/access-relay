@@ -9,6 +9,7 @@ import type {
   EvidenceClaim,
   EvidenceProperty,
   VenueEvidenceRecord,
+  WebsiteFetchStatus,
 } from '@accessrelay/contracts';
 import { EVIDENCE_PROPERTIES } from '@accessrelay/contracts';
 import { API_BASE_URL } from './config.js';
@@ -46,6 +47,9 @@ export type ResearchApiResult = {
   extractionSummary?: { geminiClaims: number; heuristicClaims: number };
   warnings: string[];
   emailDomainMatchesWebsite?: boolean | null;
+  /** Absent (older servers) means `ok`. Not `ok` means the website could not be read. */
+  fetchStatus?: WebsiteFetchStatus;
+  retrievedAt?: string;
 };
 
 export type ResearchOk = { ok: true; result: ResearchApiResult };
@@ -164,7 +168,8 @@ export function buildEvidenceRecord(
   },
   result: ResearchApiResult,
 ): VenueEvidenceRecord {
-  const retrievedAt = result.pagesFetched[0]?.retrievedAt ?? new Date().toISOString();
+  const retrievedAt =
+    result.pagesFetched[0]?.retrievedAt ?? result.retrievedAt ?? new Date().toISOString();
   const venueId = stop.placeId ?? stop.id;
 
   const claims: EvidenceClaim[] = result.claims
@@ -179,6 +184,7 @@ export function buildEvidenceRecord(
     formattedAddress: stop.address ?? '',
     websiteUri: stop.officialWebsiteUrl ?? undefined,
     claims,
+    ...(result.fetchStatus && result.fetchStatus !== 'ok' ? { fetchStatus: result.fetchStatus } : {}),
     retrievedAt,
   };
 }

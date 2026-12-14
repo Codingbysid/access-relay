@@ -109,6 +109,7 @@ export function summarizeResearchForModel(payload: unknown): unknown {
     pagesRead: payload.pagesFetched.length,
     claimsFound: payload.claims.length,
     extractionMode: payload.extractionMode,
+    ...(payload.fetchStatus && payload.fetchStatus !== 'ok' ? { fetchStatus: payload.fetchStatus } : {}),
     note: 'Full structured result is captured by the browser for local checking. Do not guess facts.',
   };
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { EvidenceClaim, StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
 import { reasonPlainEnglish, sourceLabel } from './need-labels.js';
+import { mergePlacesClaims } from './places-evidence.js';
+import { buildEvidenceRecord } from './research-api.js';
 import {
   assessStop,
   deriveAssessments,
@@ -206,6 +208,96 @@ describe('derived per-stop assessments', () => {
         staffReplies: [other, reply({ step_free_entrance: true })],
       });
       expect(out.s1?.assessment.status).toBe('meets');
+    });
+  });
+
+  describe('blocked or unreachable venue websites', () => {
+    const needsAll: PlannerNeed[] = [
+      { id: 'need-step', kind: 'step_free', level: 'required' },
+      { id: 'need-width', kind: 'min_clear_width_cm', level: 'required', value: 85 },
+      { id: 'need-lift', kind: 'lift', level: 'required' },
+    ];
+    const blockedResult = (fetchStatus: 'blocked_by_site' | 'unreachable'): StoredSuccess => ({
+      status: 'success',
+      record: buildEvidenceRecord(stop, {
+        schemaVersion: '1.0',
+        officialWebsiteUrl: 'https://museum.example/visit',
+        pagesFetched: [],
+        claims: [],
+        contactEmail: null,
+        contactPageUrl: null,
+        extractionMode: 'none',
+        warnings: ['blocked'],
+        emailDomainMatchesWebsite: null,
+        fetchStatus,
+        retrievedAt: NOW,
+      }),
+      researchedFor: researchedForStop(stop, visit),
+    });
+
+    it.each(['blocked_by_site', 'unreachable'] as const)(
+      '%s still evaluates every need as an honest Needs confirmation',
+      (fetchStatus) => {
+        const stored = blockedResult(fetchStatus);
+        expect(stored.record.fetchStatus).toBe(fetchStatus);
+        expect(stored.record.retrievedAt).toBe(NOW);
+        const view = assessStop({ stop, result: stored, needs: needsAll, visit, evaluationTime: NOW });
+        expect(view.fetchStatus).toBe(fetchStatus);
+        expect(view.assessment.status).toBe('unknown');
+        expect(view.assessment.checks).toHaveLength(3);
+        for (const [i, check] of view.assessment.checks.entries()) {
+          expect(check.status).toBe('unknown');
+          const text = reasonPlainEnglish(check, needsAll[i]!, view.claims, view.fetchStatus);
+          expect(text).toMatch(/^Not checked — the venue website could not be read automatically/);
+          expect(text).not.toMatch(/no published information/i);
+        }
+      },
+    );
+
+    it('combines the empty record with Google Places flags and local staff replies', () => {
+      const places: PlannerStop = {
+        ...stop,
+        accessibilityOptions: {
+          wheelchairAccessibleParking: null,
+          wheelchairAccessibleEntrance: false,
+          wheelchairAccessibleRestroom: null,
+          wheelchairAccessibleSeating: null,
+        },
+      };
+      const stored: StoredSuccess = {
+        ...blockedResult('blocked_by_site'),
+        record: mergePlacesClaims(blockedResult('blocked_by_site').record, places),
+      };
+      const conflicts = assessStop({ stop: places, result: stored, needs: needsAll, visit, evaluationTime: NOW });
+      expect(conflicts.assessment.checks.find((c) => c.requirementId === 'need-step')).toMatchObject({
+        status: 'conflicts',
+        reasonCode: 'LISTING_REPORTS_UNAVAILABLE',
+      });
+      expect(conflicts.assessment.status).toBe('conflicts');
+
+      const staff = assessStop({
+        stop,
+        result: blockedResult('blocked_by_site'),
+        needs: [needsAll[0]!],
+        visit,
+        evaluationTime: NOW,
+        staffReplies: [
+          {
+            id: 'r1',
+            stopId: 's1',
+            replyDate: '2026-12-11',
+            excerpt: 'Our entrance is step-free.',
+            loggedAt: NOW,
+            facts: { step_free_entrance: true },
+          },
+        ],
+      });
+      expect(staff.assessment.status).toBe('meets');
+      expect(staff.fetchStatus).toBe('blocked_by_site');
+    });
+
+    it('treats an absent or ok fetchStatus as ok', () => {
+      expect(assessStop({ stop, result: result(), needs: [stepNeed('required')], visit, evaluationTime: NOW }).fetchStatus).toBe('ok');
     });
   });
 });

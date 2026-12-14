@@ -1,9 +1,11 @@
-import { quoteSupportsProperty } from '@accessrelay/contracts';
+import { quoteSupportsProperty, type WebsiteFetchStatus } from '@accessrelay/contracts';
 import type { AppConfig } from '../config.js';
 import { ApiError } from '../errors.js';
 import {
   discoverSameOriginAccessLinks,
+  assertPublicHttpUrl,
   htmlToBlockText,
+  normalizeSubpageUrl,
   safeFetchText,
   type HostnameResolver,
 } from '../security/ssrf.js';
@@ -57,7 +59,81 @@ export type ResearchResult = {
   extractionSummary: { geminiClaims: number; heuristicClaims: number };
   warnings: string[];
   emailDomainMatchesWebsite: boolean | null;
+  /** `ok` unless the official website refused or failed automated access (then `claims` is empty). */
+  fetchStatus: WebsiteFetchStatus;
+  /** ISO-8601 instant at which this research ran. */
+  retrievedAt: string;
 };
+
+export type { WebsiteFetchStatus };
+
+export function classifyUpstreamFetchFailure(
+  httpStatus?: number,
+  reason?: string,
+): { fetchStatus: WebsiteFetchStatus; warning: string } {
+  if (httpStatus === 401 || httpStatus === 403 || httpStatus === 429) {
+    return {
+      fetchStatus: 'blocked_by_site',
+      warning: `This website blocks automated access checks (HTTP ${httpStatus}). Open the official website directly or ask venue staff in Step 5.`,
+    };
+  }
+  return {
+    fetchStatus: 'unreachable',
+    warning: reason
+      ? `Could not load this website automatically (${reason}). Open the official website directly or ask venue staff in Step 5.`
+      : 'Could not load this website automatically. Open the official website directly or ask venue staff in Step 5.',
+  };
+}
+
+/** An upstream website failure (HTTP error, timeout, network error) as opposed to a bad request. */
+function upstreamFailureOf(error: unknown): { httpStatus?: number; reason?: string } | null {
+  if (!(error instanceof ApiError) || error.code !== 'DEPENDENCY_UNAVAILABLE') return null;
+  const details = (typeof error.details === 'object' && error.details !== null ? error.details : {}) as {
+    code?: unknown;
+    upstreamStatus?: unknown;
+    reason?: unknown;
+  };
+  if (
+    details.code !== 'UPSTREAM_HTTP_STATUS' &&
+    details.code !== 'UPSTREAM_FETCH_FAILED' &&
+    details.code !== 'SSRF_BODY_TIMEOUT'
+  ) {
+    return null;
+  }
+  return {
+    ...(typeof details.upstreamStatus === 'number' ? { httpStatus: details.upstreamStatus } : {}),
+    ...(typeof details.reason === 'string' ? { reason: details.reason } : {}),
+  };
+}
+
+export { normalizeSubpageUrl };
+
+/**
+ * Same-origin, de-duplicated candidate subpages. Fragment-only links, mailto/tel/javascript/data
+ * links, other origins, trailing-slash variants and the landing page itself are all dropped, so no
+ * fetch slot is spent on a page we already have.
+ */
+export function selectDistinctSameOriginLinks(
+  rawHrefs: readonly string[],
+  landingUrl: string,
+): string[] {
+  const normalizedLanding = normalizeSubpageUrl(landingUrl, landingUrl);
+  if (!normalizedLanding) return [];
+  const landingOrigin = new URL(normalizedLanding).origin;
+  const seen = new Set<string>([normalizedLanding]);
+  const distinct: string[] = [];
+  for (const href of rawHrefs) {
+    const normalized = normalizeSubpageUrl(href, normalizedLanding);
+    if (!normalized || seen.has(normalized)) continue;
+    if (new URL(normalized).origin !== landingOrigin) continue;
+    seen.add(normalized);
+    // Fetch the link as published (minus its #fragment); only the de-duplication key drops the slash.
+    const fetchUrl = new URL(href.trim(), normalizedLanding);
+    fetchUrl.hash = '';
+    distinct.push(fetchUrl.href);
+  }
+  return distinct;
+}
 
 const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
 const PRIVATE_CANARY = /wheelchair.?width|requirement.?profile|diagnosis|private.?planner/i;
@@ -610,10 +686,32 @@ export async function researchVenueFacts(
     signal: options?.signal,
   };
 
-  const landing = await safeFetchText(request.officialWebsiteUrl, {
-    ...fetchOpts,
-    timeoutMs: LANDING_TIMEOUT_MS,
-  });
+  let landing: Awaited<ReturnType<typeof safeFetchText>>;
+  try {
+    landing = await safeFetchText(request.officialWebsiteUrl, {
+      ...fetchOpts,
+      timeoutMs: LANDING_TIMEOUT_MS,
+    });
+  } catch (error) {
+    if (options?.signal?.aborted) throw error;
+    const upstream = upstreamFailureOf(error);
+    // SSRF blocks, invalid URLs, quota and database failures keep their own 4xx/5xx status.
+    if (!upstream) throw error;
+    const { fetchStatus, warning } = classifyUpstreamFetchFailure(upstream.httpStatus, upstream.reason);
+    return {
+      officialWebsiteUrl: assertPublicHttpUrl(request.officialWebsiteUrl).href,
+      pagesFetched: [],
+      claims: [],
+      contactEmail: null,
+      contactPageUrl: null,
+      extractionMode: 'none',
+      extractionSummary: { geminiClaims: 0, heuristicClaims: 0 },
+      warnings: [warning],
+      emailDomainMatchesWebsite: null,
+      fetchStatus,
+      retrievedAt,
+    };
+  }
   const pages: Array<{ url: string; text: string }> = [
     { url: landing.finalUrl, text: htmlToBlockText(landing.bodyText) },
   ];
@@ -621,7 +719,7 @@ export async function researchVenueFacts(
   // Landing page plus the best two accessibility / visit / contact subpages, fetched in parallel
   // with a tight per-page deadline so one slow page cannot stall the whole venue.
   const discovered = discoverSameOriginAccessLinks(landing.bodyText, landing.finalUrl, 6);
-  const subpageLinks = discovered.filter((link) => link !== landing.finalUrl).slice(0, MAX_SUBPAGES);
+  const subpageLinks = selectDistinctSameOriginLinks(discovered, landing.finalUrl).slice(0, MAX_SUBPAGES);
   const settledPages = await Promise.allSettled(
     subpageLinks.map((link) => safeFetchText(link, { ...fetchOpts, timeoutMs: SUBPAGE_TIMEOUT_MS })),
   );
@@ -745,5 +843,7 @@ export async function researchVenueFacts(
     extractionSummary: { geminiClaims: knownGemini, heuristicClaims: knownHeuristic },
     warnings,
     emailDomainMatchesWebsite: emailDomainMatchesWebsite(contactEmail, landing.finalUrl),
+    fetchStatus: 'ok',
+    retrievedAt,
   };
 }

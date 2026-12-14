@@ -552,3 +552,47 @@ describe('POST /api/v1/research/venue-facts HTTP socket lifecycle', () => {
     }
   });
 });
+
+describe('POST /api/v1/research/venue-facts blocked websites', () => {
+  async function post(fetchImpl: typeof fetch, officialWebsiteUrl: string) {
+    const app = await buildServer({
+      config: testConfig(),
+      db: {} as Db,
+      skipManifestValidation: true,
+      researchDeps: { fetchImpl, resolveHostname: async () => ['203.0.113.10'] },
+    });
+    try {
+      return await app.inject({
+        method: 'POST',
+        url: '/api/v1/research/venue-facts',
+        payload: { venueName: 'British Museum', officialWebsiteUrl },
+      });
+    } finally {
+      await app.close();
+    }
+  }
+
+  it('answers 200 with a structured blocked_by_site result when the venue site returns 403', async () => {
+    const res = await post(
+      vi.fn(async () => new Response('Forbidden', { status: 403 })) as unknown as typeof fetch,
+      'https://www.britishmuseum.org/visit/accessibility-museum',
+    );
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as Record<string, unknown>;
+    expect(body).toMatchObject({
+      schemaVersion: '1.0',
+      fetchStatus: 'blocked_by_site',
+      claims: [],
+      extractionMode: 'none',
+      pagesFetched: [],
+    });
+    expect(String((body.warnings as string[])[0])).toMatch(/blocks automated access checks \(HTTP 403\)/);
+    expect(typeof body.retrievedAt).toBe('string');
+  });
+
+  it('keeps SSRF blocks as 400', async () => {
+    const res = await post(vi.fn() as unknown as typeof fetch, 'http://169.254.169.254/latest/meta-data');
+    expect(res.statusCode).toBe(400);
+  });
+});
+

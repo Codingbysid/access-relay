@@ -2076,6 +2076,8 @@ textarea {
 }
 
 .research-warnings summary {
+  display: flex;
+  align-items: center;
   cursor: pointer;
   font-size: 0.82rem;
   color: var(--text-muted);
@@ -2769,4 +2771,33 @@ select {
     overflow-wrap: anywhere;
     text-align: center;
   }
+}
+
+/* Venue website blocked or unreachable (Step 4). Dark text on a pale amber panel keeps >= 4.5:1. */
+.research-blocked-notice {
+  margin: 0.5rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--status-unknown-bg);
+  border: 1px solid var(--status-unknown-border);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.research-blocked-notice p {
+  margin: 0;
+}
+
+.inline-action-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
 }

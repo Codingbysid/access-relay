@@ -159,6 +159,8 @@ export const EVIDENCE_SOURCE_TYPES = [
   'staff_reply_logged_by_user',
 ] as const;
 
+export const WEBSITE_FETCH_STATUSES = ['ok', 'blocked_by_site', 'unreachable'] as const;
+
 export const EVIDENCE_VERIFICATION_STATES = [
   'unverified',
   'grounded_quote',
@@ -227,6 +229,7 @@ export const venueEvidenceRecordSchema = {
     googleMapsUri: { type: 'string', format: 'uri', maxLength: 2000 },
     timeZone: { type: 'string', minLength: 1, maxLength: 100 },
     claims: { type: 'array', maxItems: 500, items: evidenceClaimSchema },
+    fetchStatus: { type: 'string', enum: WEBSITE_FETCH_STATUSES },
     attribution: {
       type: 'object',
       additionalProperties: false,

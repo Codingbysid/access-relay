@@ -190,7 +190,11 @@ async function stubLiftOnlyResearch(page: Page, email: string | null): Promise<v
   );
 }
 
-async function reachLiftResearch(page: Page, venueName: string): Promise<void> {
+async function reachLiftResearch(
+  page: Page,
+  venueName: string,
+  requiredNeeds: string[] = ['Lift access'],
+): Promise<void> {
   await page.goto('/');
   await page.getByLabel('Area or city').fill('Edinburgh');
   await page.getByRole('button', { name: 'Find stops →' }).click();
@@ -200,7 +204,9 @@ async function reachLiftResearch(page: Page, venueName: string): Promise<void> {
   await page.getByRole('button', { name: '+ Add this venue' }).click();
   await page.getByRole('button', { name: 'Set dates & needs →' }).click();
   await page.getByLabel('Date').first().fill('2026-12-11');
-  await page.getByRole('group', { name: 'Level for Lift access' }).getByText('Required', { exact: true }).click();
+  for (const need of requiredNeeds) {
+    await page.getByRole('group', { name: `Level for ${need}` }).getByText('Required', { exact: true }).click();
+  }
   await page.getByRole('button', { name: 'Review & research →' }).click();
   await page.getByRole('button', { name: 'Approve & start research' }).click();
   await expect(page.getByRole('list', { name: /Per-need findings/ })).toBeVisible();
@@ -308,3 +314,64 @@ test.describe('lift messaging and staff replies', () => {
     expect(await width()).toBeLessThanOrEqual(320);
   });
 });
+
+test.describe('blocked venue websites', () => {
+  const BLOCKED_BODY = {
+    schemaVersion: '1.0',
+    officialWebsiteUrl: 'https://example-museum.test/visit/accessibility-museum',
+    pagesFetched: [],
+    claims: [],
+    contactEmail: null,
+    contactPageUrl: null,
+    extractionMode: 'none',
+    extractionSummary: { geminiClaims: 0, heuristicClaims: 0 },
+    warnings: [
+      'This website blocks automated access checks (HTTP 403). Open the official website directly or ask venue staff in Step 5.',
+    ],
+    emailDomainMatchesWebsite: null,
+    fetchStatus: 'blocked_by_site',
+    retrievedAt: '2026-12-14T10:00:00.000Z',
+  };
+
+  test('shows the callout, honest per-need rows and a working Step 5 draft within 320px', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await stubLiftOnlyResearch(page, null);
+    // Override the research stub with a blocked_by_site response (registered last, so it wins).
+    await page.route('**/api/v1/research/venue-facts', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BLOCKED_BODY) }),
+    );
+    await reachLiftResearch(page, LONG_VENUE, ['Step-free access', 'Lift access']);
+    const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+
+    const notice = page.locator('.research-blocked-notice');
+    await expect(notice).toContainText('This website blocks automated access checks.');
+    const link = notice.getByRole('link', { name: 'the official website' });
+    await expect(link).toHaveAttribute('href', 'https://example-museum.test/');
+    await expect(link).toHaveAttribute('rel', /noopener/);
+    const box = await link.boundingBox();
+    expect(box && box.height >= 24).toBeTruthy();
+    await expect(page.getByText(/No accessibility claims could be extracted/)).toHaveCount(0);
+
+    const rows = page.locator('.need-breakdown__row');
+    await expect(rows).toHaveCount(2);
+    for (const i of [0, 1]) {
+      await expect(rows.nth(i)).toContainText('Needs confirmation');
+      await expect(rows.nth(i)).toContainText('Not checked');
+      await expect(rows.nth(i)).not.toContainText(/no published info/i);
+    }
+    await expect(page.locator('.research-status-row').getByText('Needs confirmation')).toBeVisible();
+    expect(await width()).toBeLessThanOrEqual(320);
+
+    const summary = page.locator('.research-warnings summary').first();
+    const summaryBox = await summary.boundingBox();
+    expect(summaryBox && summaryBox.height >= 28).toBeTruthy();
+
+    await page.getByRole('button', { name: 'Draft staff emails →' }).click();
+    await expect(page.getByText('Draft — not sent').first()).toBeVisible();
+    await expect(page.locator('textarea').first()).not.toHaveValue('');
+    await expect(page.getByLabel('To', { exact: true })).toHaveValue('');
+    expect(await width()).toBeLessThanOrEqual(320);
+  });
+});
+

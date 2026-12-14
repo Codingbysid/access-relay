@@ -6,7 +6,7 @@
  * research therefore updates every downstream step immediately.
  */
 import { evaluateEvidence, staffReplyToClaims, type EvidenceAssessment } from '@accessrelay/access-engine';
-import type { EvidenceClaim, StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
+import type { EvidenceClaim, StaffReplyLog, VenueEvidenceRecord, WebsiteFetchStatus } from '@accessrelay/contracts';
 import { buildProfileForStop } from './needs-profile.js';
 import type { PlannerNeed, PlannerStop, StopVisit } from '../types.js';
 
@@ -30,6 +30,8 @@ export type StopAssessmentView = {
    * followed by claims derived from staff replies the visitor logged locally.
    */
   claims: EvidenceClaim[];
+  /** Whether the official website could be read; not `ok` means every unknown is "not checked". */
+  fetchStatus: WebsiteFetchStatus;
   /** Why this evidence should be refreshed before the visitor relies on it. */
   staleReasons: string[];
   needsRefresh: boolean;
@@ -119,7 +121,7 @@ export function assessStop(input: {
       caveats: [...assessment.caveats, ...staleReasons.map((reason) => `Refresh needed: ${reason}`)],
     };
   }
-  return { assessment, claims: record.claims, staleReasons, needsRefresh: staleReasons.length > 0 };
+  return { assessment, claims: record.claims, fetchStatus: record.fetchStatus ?? 'ok', staleReasons, needsRefresh: staleReasons.length > 0 };
 }
 
 export function deriveAssessments(input: {

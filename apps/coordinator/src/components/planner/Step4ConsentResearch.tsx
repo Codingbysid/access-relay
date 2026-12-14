@@ -201,7 +201,8 @@ export function Step4ConsentResearch({
       contactPageUrl: result.contactPageUrl,
       warnings: result.warnings,
       extractionMode: result.extractionMode,
-      retrievedAt: result.pagesFetched[0]?.retrievedAt ?? new Date().toISOString(),
+      retrievedAt:
+        result.pagesFetched[0]?.retrievedAt ?? result.retrievedAt ?? new Date().toISOString(),
       researchPath: researched.path,
       emailDomainMatchesWebsite: result.emailDomainMatchesWebsite ?? null,
     };
@@ -445,7 +446,36 @@ export function Step4ConsentResearch({
                             {extractionBadgeLabel(result.extractionMode)}
                           </span>
                         </div>
-                        {fallbackNotice(result.extractionMode) ? (
+                        {view.fetchStatus === 'blocked_by_site' || view.fetchStatus === 'unreachable' ? (
+                          <div className="research-blocked-notice" role="status">
+                            <p>
+                              <strong>
+                                {view.fetchStatus === 'blocked_by_site'
+                                  ? 'This website blocks automated access checks.'
+                                  : 'This website could not be reached automatically.'}
+                              </strong>{' '}
+                              {stop.officialWebsiteUrl ? (
+                                <>
+                                  Open{' '}
+                                  <a
+                                    href={stop.officialWebsiteUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-action-link"
+                                  >
+                                    the official website
+                                  </a>{' '}
+                                  directly to read their access details, or use <strong>Step 5</strong> to
+                                  email venue staff.
+                                </>
+                              ) : (
+                                <>
+                                  Use <strong>Step 5</strong> to email venue staff directly.
+                                </>
+                              )}
+                            </p>
+                          </div>
+                        ) : fallbackNotice(result.extractionMode) ? (
                           <p className="caveat-item" role="note">
                             {fallbackNotice(result.extractionMode)}
                           </p>
@@ -499,7 +529,7 @@ export function Step4ConsentResearch({
                                     </span>
                                   </div>
                                   <p className="need-breakdown__reason">
-                                    {reasonPlainEnglish(check, need, view.claims)}
+                                    {reasonPlainEnglish(check, need, view.claims, view.fetchStatus)}
                                   </p>
                                   {claim?.supportingQuote ? (
                                     <q className="claim-quote">{claim.supportingQuote}</q>
@@ -515,7 +545,11 @@ export function Step4ConsentResearch({
                                         {need.text?.trim() ? `: “${need.text.trim()}”` : '.'}
                                       </span>
                                     ) : (
-                                      <span className="stop-sub">Researched — no published info found</span>
+                                      <span className="stop-sub">
+                                        {view.fetchStatus === 'ok'
+                                          ? 'Researched — no published info found'
+                                          : 'Not checked — website could not be read'}
+                                      </span>
                                     )}
                                     {claim?.sourceUrl && claim.sourceType !== 'staff_reply_logged_by_user' ? (
                                       <a

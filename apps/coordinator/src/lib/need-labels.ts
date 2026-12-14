@@ -1,5 +1,5 @@
 import type { EvidenceCheck } from '@accessrelay/access-engine';
-import type { EvidenceClaim, EvidenceProperty, EvidenceSourceType } from '@accessrelay/contracts';
+import type { EvidenceClaim, EvidenceProperty, EvidenceSourceType, WebsiteFetchStatus } from '@accessrelay/contracts';
 import type { PlannerNeed } from '../types.js';
 
 /** Plain-language labels shared by the planner UI and the exports. */
@@ -43,8 +43,12 @@ export function reasonPlainEnglish(
   check: EvidenceCheck | undefined,
   need: PlannerNeed,
   claims?: readonly EvidenceClaim[],
+  fetchStatus?: WebsiteFetchStatus,
 ): string {
   if (!check) return 'Not assessed.';
+  if (check.reasonCode === 'MISSING_EVIDENCE' && fetchStatus && fetchStatus !== 'ok') {
+    return 'Not checked — the venue website could not be read automatically. Confirm this with the venue.';
+  }
   if (drivenByStaffReply(check, claims)) {
     switch (check.reasonCode) {
       case 'SUPPORTED':

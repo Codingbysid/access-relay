@@ -112,6 +112,15 @@ export interface StaffReplyLog {
   facts: Partial<Record<StaffReplyProperty, boolean | number>>;
 }
 
+/**
+ * Whether the venue's official website could be read automatically.
+ * `blocked_by_site`: the site refused automated access (HTTP 401/403/429).
+ * `unreachable`: the site could not be loaded (timeout, network error, other HTTP error).
+ */
+export const WEBSITE_FETCH_STATUSES = ['ok', 'blocked_by_site', 'unreachable'] as const;
+
+export type WebsiteFetchStatus = (typeof WEBSITE_FETCH_STATUSES)[number];
+
 /** A structured collection of evidence claims about one venue. */
 export interface VenueEvidenceRecord {
   schemaVersion: '1.0';
@@ -129,6 +138,8 @@ export interface VenueEvidenceRecord {
    * Conflicting claims are preserved — do not deduplicate by value.
    */
   claims: EvidenceClaim[];
+  /** Absent means `ok`. When not `ok`, `claims` holds no website evidence. */
+  fetchStatus?: WebsiteFetchStatus;
   attribution?: {
     provider: string;
     htmlAttributions?: string[];

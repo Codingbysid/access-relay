@@ -1,4 +1,4 @@
-import type { AccessSnapshot, Assessment, Requirement, RequirementProfile } from '@accessrelay/contracts';
+import type { AccessSnapshot, Assessment, Requirement, RequirementProfile, StaffReplyLog } from '@accessrelay/contracts';
 
 /** Local-only planner state. Never registered as an agent tool or sent to peers. */
 export type PrivatePlannerState = {
@@ -84,6 +84,8 @@ export type SavedOuting = {
   needs: PlannerNeed[];
   researchResults?: Record<string, unknown>;
   emailDrafts?: StopEmailDraft[];
+  /** Staff replies the visitor pasted and logged locally. Never uploaded. */
+  staffReplies?: StaffReplyLog[];
 };
 
 export type ItineraryStopPlan = {

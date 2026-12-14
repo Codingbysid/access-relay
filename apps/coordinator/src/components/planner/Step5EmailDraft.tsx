@@ -6,7 +6,10 @@ import {
   regenerateDraft,
   type DraftReconciliation,
 } from '../../lib/email-draft.js';
+import type { StaffReplyLog } from '@accessrelay/contracts';
+import { repliesForStop } from '../../lib/staff-replies.js';
 import type { StopAssessmentView } from '../../lib/stop-assessment.js';
+import { StaffReplyControl } from './StaffReplyControl.js';
 import type { PlannerNeed, PlannerStop, StopEmailDraft } from '../../types.js';
 import type { StopResult } from './Step4ConsentResearch.js';
 import { StatusBadge } from '../StatusBadge.js';
@@ -19,6 +22,10 @@ type Props = {
   assessments: Record<string, StopAssessmentView>;
   emailDrafts: StopEmailDraft[];
   onEmailDraftsChange: (drafts: StopEmailDraft[]) => void;
+  /** Staff replies logged locally by the visitor (never uploaded). */
+  staffReplies?: StaffReplyLog[];
+  onStaffReplyAdd?: (reply: StaffReplyLog) => void;
+  onStaffReplyRemove?: (replyId: string) => void;
   onNext: () => void;
   onBack: () => void;
 };
@@ -32,6 +39,9 @@ export function Step5EmailDraft({
   assessments,
   emailDrafts,
   onEmailDraftsChange,
+  staffReplies = [],
+  onStaffReplyAdd,
+  onStaffReplyRemove,
   onNext,
   onBack,
 }: Props) {
@@ -43,6 +53,14 @@ export function Step5EmailDraft({
     const result = researchResults[stop.id];
     if (!view || !result || result.status !== 'success') return false;
     return view.assessment.status !== 'meets';
+  });
+
+  // A stop that a logged staff reply moved to "meets" stays listed (without a draft) so the
+  // visitor can still see the result and correct or remove the reply.
+  const listedStops = stops.filter((stop) => {
+    const result = researchResults[stop.id];
+    if (!assessments[stop.id] || !result || result.status !== 'success') return false;
+    return needsEmailStops.includes(stop) || repliesForStop(staffReplies, stop.id).length > 0;
   });
 
   // Reconcile stored drafts with the CURRENT assessments. Unedited drafts follow the newest
@@ -148,7 +166,7 @@ export function Step5EmailDraft({
     ]);
   }
 
-  if (needsEmailStops.length === 0) {
+  if (listedStops.length === 0) {
     return (
       <div className="step-panel">
         <div className="step-panel__content">
@@ -192,7 +210,7 @@ export function Step5EmailDraft({
           <strong>Draft — not sent.</strong> You must copy, edit, and send these yourself.
         </div>
 
-        {needsEmailStops.map((stop) => {
+        {listedStops.map((stop) => {
           const result = researchResults[stop.id];
           const view = assessments[stop.id];
           if (!result || result.status !== 'success' || !view) return null;
@@ -200,6 +218,33 @@ export function Step5EmailDraft({
           const rec = reconciliations[stop.id];
           const copyState = copyStates[stop.id] ?? 'idle';
           const domainMismatch = result.emailDomainMatchesWebsite === false && Boolean(draft.to);
+          const staffControl =
+            onStaffReplyAdd && onStaffReplyRemove ? (
+              <StaffReplyControl
+                stopId={stop.id}
+                stopLabel={stop.label}
+                replies={repliesForStop(staffReplies, stop.id)}
+                onAdd={onStaffReplyAdd}
+                onRemove={onStaffReplyRemove}
+              />
+            ) : null;
+
+          if (view.assessment.status === 'meets') {
+            return (
+              <div key={stop.id} className="email-draft-card card" data-testid={`staff-confirmed-${stop.id}`}>
+                <div className="email-draft-header">
+                  <div>
+                    <span className="stop-name">{stop.label}</span>
+                    <StatusBadge status={view.assessment.status} />
+                  </div>
+                </div>
+                <p className="field-hint">
+                  Your logged staff reply means no confirmation email is needed for this stop.
+                </p>
+                {staffControl}
+              </div>
+            );
+          }
 
           return (
             <div key={stop.id} className="email-draft-card card">
@@ -337,6 +382,7 @@ export function Step5EmailDraft({
                   Press Ctrl/Cmd+C to copy it, then add the To and Subject yourself.
                 </p>
               ) : null}
+              {staffControl}
             </div>
           );
         })}

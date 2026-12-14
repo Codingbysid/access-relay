@@ -20,6 +20,7 @@ export const EVIDENCE_SOURCE_TYPES = [
   'official_website',
   'agentic_venue',
   'staff_published',
+  'staff_reply_logged_by_user',
 ] as const;
 
 export type EvidenceSourceType = (typeof EVIDENCE_SOURCE_TYPES)[number];
@@ -76,6 +77,39 @@ export interface EvidenceClaim {
   verificationState: VerificationState;
   /** How a website claim was extracted. Keyword fallback claims are not AI output. */
   extractionMethod?: ExtractionMethod;
+}
+
+/**
+ * Properties a visitor can log from a venue staff reply. Local-only: logged replies never leave the
+ * browser and are never sent to research, peer venue actions or any server.
+ */
+export const STAFF_REPLY_PROPERTIES = [
+  'step_free_entrance',
+  'clear_width_cm',
+  'accessible_toilet',
+  'toilet_grab_rails',
+  'lift_state',
+  'accessible_parking',
+  'ramp_access',
+] as const satisfies readonly EvidenceProperty[];
+
+export type StaffReplyProperty = (typeof STAFF_REPLY_PROPERTIES)[number];
+
+/**
+ * A staff reply the visitor pasted and transcribed in their own browser. Converted into
+ * `EvidenceClaim`s with `sourceType: 'staff_reply_logged_by_user'` by the access engine.
+ */
+export interface StaffReplyLog {
+  id: string;
+  stopId: string;
+  /** Calendar date of the reply, `YYYY-MM-DD`, as entered by the visitor. */
+  replyDate: string;
+  /** Pasted excerpt of the reply; becomes the `supportingQuote` of every claim. */
+  excerpt: string;
+  /** ISO-8601 instant at which the visitor logged it (injected by the caller). */
+  loggedAt: string;
+  /** Confirmed facts: yes/no for boolean properties, centimetres for `clear_width_cm`. */
+  facts: Partial<Record<StaffReplyProperty, boolean | number>>;
 }
 
 /** A structured collection of evidence claims about one venue. */

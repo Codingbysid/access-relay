@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { StaffReplyLog } from '@accessrelay/contracts';
 import type { PlannerNeed, PlannerStop, SavedOuting, StopEmailDraft, StopVisit } from '../../types.js';
 import {
   buildExportJson,
@@ -8,7 +9,9 @@ import {
 } from '../../lib/outing-export.js';
 import type { StopAssessmentView } from '../../lib/stop-assessment.js';
 import { buildSavedOuting, loadSavedOutings, persistOuting, removeOuting } from '../../lib/saved-outings.js';
+import { repliesForStop } from '../../lib/staff-replies.js';
 import type { StopResult } from './Step4ConsentResearch.js';
+import { StaffReplyControl } from './StaffReplyControl.js';
 
 type Props = {
   area: string;
@@ -18,6 +21,10 @@ type Props = {
   researchResults: Record<string, StopResult>;
   assessments: Record<string, StopAssessmentView>;
   emailDrafts: StopEmailDraft[];
+  /** Staff replies logged locally by the visitor (never uploaded). */
+  staffReplies?: StaffReplyLog[];
+  onStaffReplyAdd?: (reply: StaffReplyLog) => void;
+  onStaffReplyRemove?: (replyId: string) => void;
   onBack: () => void;
   onStartOver: () => void;
   onRestore?: (outing: SavedOuting) => void;
@@ -41,6 +48,9 @@ export function Step6SaveExport({
   researchResults,
   assessments,
   emailDrafts,
+  staffReplies = [],
+  onStaffReplyAdd,
+  onStaffReplyRemove,
   onBack,
   onStartOver,
   onRestore,
@@ -79,6 +89,7 @@ export function Step6SaveExport({
       needs,
       researchResults,
       emailDrafts,
+      staffReplies,
     });
     persistOuting(outing);
     setSavedOutings(loadSavedOutings());
@@ -101,6 +112,7 @@ export function Step6SaveExport({
       needs,
       researchResults,
       assessments,
+      staffReplies,
       exportedAt: new Date().toISOString(),
       redact,
     };
@@ -174,6 +186,17 @@ export function Step6SaveExport({
                   ) : (
                     <span className="stop-sub">Not researched yet</span>
                   )}
+                  {status && onStaffReplyAdd && onStaffReplyRemove ? (
+                    <div className="export-stop-row__reply">
+                      <StaffReplyControl
+                        stopId={stop.id}
+                        stopLabel={stop.label}
+                        replies={repliesForStop(staffReplies, stop.id)}
+                        onAdd={onStaffReplyAdd}
+                        onRemove={onStaffReplyRemove}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

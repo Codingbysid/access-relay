@@ -7,6 +7,7 @@
  * Only public venue identifiers are sent to the research API.
  */
 import { useCallback, useMemo, useState } from 'react';
+import type { StaffReplyLog } from '@accessrelay/contracts';
 import type { AgentExecutionTrace } from '../../lib/agent-trace.js';
 import { ProtocolInspector } from '../ProtocolInspector.js';
 import type { PlannerNeed, PlannerStop, StopEmailDraft, StopVisit } from '../../types.js';
@@ -14,6 +15,7 @@ import { canonicalTimeZone, todayLocalDate, COMMON_TIME_ZONES } from '../../lib/
 import type { SearchLocation } from '../../lib/places-api.js';
 import { loadSavedOutings } from '../../lib/saved-outings.js';
 import { deriveAssessments } from '../../lib/stop-assessment.js';
+import { parseStoredStaffReplies } from '../../lib/staff-replies.js';
 import { Step1Welcome } from './Step1Welcome.js';
 import { Step2StopBuilder } from './Step2StopBuilder.js';
 import { Step3DatesNeeds } from './Step3DatesNeeds.js';
@@ -69,6 +71,7 @@ export function PlannerApp() {
   const [needs, setNeeds] = useState<PlannerNeed[]>(DEFAULT_NEEDS);
   const [researchResults, setResearchResults] = useState<Record<string, StopResult>>({});
   const [emailDrafts, setEmailDrafts] = useState<StopEmailDraft[]>([]);
+  const [staffReplies, setStaffReplies] = useState<StaffReplyLog[]>([]);
   const [agentTraces, setAgentTraces] = useState<Record<string, AgentExecutionTrace>>({});
   const [protocolOpen, setProtocolOpen] = useState(false);
   const handleTraceChange = useCallback((stopId: string, trace: AgentExecutionTrace) => {
@@ -88,6 +91,7 @@ export function PlannerApp() {
       });
       return updated;
     });
+    setStaffReplies((prev) => prev.filter((r) => next.some((s) => s.id === r.stopId)));
     // Clear research results for removed stops
     setResearchResults((prev) => {
       const nextIds = new Set(next.map((s) => s.id));
@@ -99,6 +103,13 @@ export function PlannerApp() {
     });
   }
 
+  const handleStaffReplyAdd = useCallback((reply: StaffReplyLog) => {
+    setStaffReplies((prev) => [...prev, reply]);
+  }, []);
+  const handleStaffReplyRemove = useCallback((replyId: string) => {
+    setStaffReplies((prev) => prev.filter((r) => r.id !== replyId));
+  }, []);
+
   function handleStartOver() {
     setStep(1);
     setArea('');
@@ -108,6 +119,7 @@ export function PlannerApp() {
     setNeeds(DEFAULT_NEEDS);
     setResearchResults({});
     setEmailDrafts([]);
+    setStaffReplies([]);
     setAgentTraces({});
   }
 
@@ -120,9 +132,10 @@ export function PlannerApp() {
         stopVisits,
         needs,
         researchResults,
+        staffReplies,
         evaluationTime: new Date().toISOString(),
       }),
-    [stops, stopVisits, needs, researchResults],
+    [stops, stopVisits, needs, researchResults, staffReplies],
   );
 
   const completedSteps = useMemo<Set<PlannerStep>>(() => {
@@ -205,6 +218,7 @@ export function PlannerApp() {
               setNeeds(outing.needs);
               setResearchResults((outing.researchResults ?? {}) as Record<string, StopResult>);
               setEmailDrafts(outing.emailDrafts ?? []);
+              setStaffReplies(parseStoredStaffReplies(outing.staffReplies));
               setStep(outing.researchResults && Object.keys(outing.researchResults).length > 0 ? 4 : 2);
             }}
           />
@@ -237,6 +251,9 @@ export function PlannerApp() {
             onResultsChange={setResearchResults}
             traces={agentTraces}
             onTraceChange={handleTraceChange}
+            staffReplies={staffReplies}
+            onStaffReplyAdd={handleStaffReplyAdd}
+            onStaffReplyRemove={handleStaffReplyRemove}
             onProtocolOpen={() => setProtocolOpen(true)}
             onNext={() => setStep(5)}
             onBack={() => setStep(3)}
@@ -249,6 +266,9 @@ export function PlannerApp() {
             assessments={assessments}
             emailDrafts={emailDrafts}
             onEmailDraftsChange={setEmailDrafts}
+            staffReplies={staffReplies}
+            onStaffReplyAdd={handleStaffReplyAdd}
+            onStaffReplyRemove={handleStaffReplyRemove}
             onNext={() => setStep(6)}
             onBack={() => setStep(4)}
           />
@@ -261,6 +281,9 @@ export function PlannerApp() {
             researchResults={researchResults}
             assessments={assessments}
             emailDrafts={emailDrafts}
+            staffReplies={staffReplies}
+            onStaffReplyAdd={handleStaffReplyAdd}
+            onStaffReplyRemove={handleStaffReplyRemove}
             onBack={() => setStep(5)}
             onStartOver={handleStartOver}
             onRestore={(outing) => {
@@ -270,6 +293,7 @@ export function PlannerApp() {
               setNeeds(outing.needs);
               setResearchResults((outing.researchResults ?? {}) as Record<string, StopResult>);
               setEmailDrafts(outing.emailDrafts ?? []);
+              setStaffReplies(parseStoredStaffReplies(outing.staffReplies));
               setStep(4);
             }}
           />

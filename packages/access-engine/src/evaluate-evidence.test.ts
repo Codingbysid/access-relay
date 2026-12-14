@@ -537,6 +537,49 @@ describe('overstated website wording', () => {
     expect(result.caveats.join(' ')).toMatch(/operating on your visit day/i);
   });
 
+  it('lift_present: true with unknown lift_state is LIFT_PRESENT_UNCONFIRMED (unknown, quoting the lift claim), never MISSING_EVIDENCE', () => {
+    const lift = baseClaim({ property: 'lift_present', supportingQuote: IME.lift });
+    const unknownLiftState = baseClaim({
+      property: 'lift_state',
+      value: null,
+      state: 'unknown',
+      supportingQuote: 'Lift status is not stated.',
+    });
+    const result = evaluateEvidence(
+      record([lift, unknownLiftState]),
+      profile([{ id: 'req-lift', kind: 'unassessed', text: 'Lift access', facility: 'lift', required: true }]),
+      EVAL_TIME,
+    );
+    expect(result.checks[0]).toEqual({
+      requirementId: 'req-lift',
+      status: 'unknown',
+      reasonCode: 'LIFT_PRESENT_UNCONFIRMED',
+      claimIndices: [0],
+    });
+    expect(result.status).toBe('unknown');
+    expect(EVIDENCE_REASON_CODES).toContain('LIFT_PRESENT_UNCONFIRMED');
+  });
+
+  it('does not use lift_present from a listing flag or when lift_state is known', () => {
+    const listing = evaluateEvidence(
+      record([baseClaim({ property: 'lift_present', verificationState: 'listing_flag', sourceType: 'google_places', supportingQuote: '' })]),
+      profile([{ id: 'req-lift', kind: 'unassessed', text: 'Lift access', facility: 'lift', required: true }]),
+      EVAL_TIME,
+    );
+    expect(listing.checks[0]?.reasonCode).toBe('MISSING_EVIDENCE');
+
+    const known = evaluateEvidence(
+      record([
+        baseClaim({ property: 'lift_present', supportingQuote: IME.lift }),
+        baseClaim({ property: 'lift_state', supportingQuote: 'The lift is working today.', observedOrPublishedAt: '2026-12-08T08:00:00.000Z' }),
+      ]),
+      profile([{ id: 'req-lift', kind: 'unassessed', text: 'Lift access', facility: 'lift', required: true }]),
+      EVAL_TIME,
+    );
+    expect(known.checks[0]).toMatchObject({ status: 'meets', reasonCode: 'SUPPORTED' });
+    expect(known.caveats.join(' ')).not.toMatch(/operating on your visit day/i);
+  });
+
   it('never keyword-matches free-text notes against lift, parking or ramp evidence', () => {
     const result = evaluateEvidence(
       record([

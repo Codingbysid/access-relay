@@ -14,3 +14,15 @@ export {
   type EvidenceCheck,
   type EvidenceReasonCode,
 } from './evaluate-evidence.js';
+
+export {
+  STAFF_REPLY_MAX_EXCERPT_CHARS,
+  STAFF_REPLY_MAX_WIDTH_CM,
+  STAFF_REPLY_MIN_WIDTH_CM,
+  normalizeStaffReplyExcerpt,
+  staffReplyDateToInstant,
+  staffReplyToClaims,
+  validateStaffReplyLog,
+  type StaffReplyValidation,
+  type StaffReplyVenue,
+} from './staff-reply.js';

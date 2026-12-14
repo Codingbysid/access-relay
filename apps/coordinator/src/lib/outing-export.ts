@@ -6,9 +6,17 @@
  *   times, no free-text notes, and only generic questions derived from published coverage.
  * - Internal ids (need-step, MISSING_EVIDENCE…) are replaced with human-readable labels.
  */
-import type { EvidenceClaim, EvidenceProperty } from '@accessrelay/contracts';
+import type { EvidenceClaim, EvidenceProperty, StaffReplyLog } from '@accessrelay/contracts';
 import { hoursForVisitDay } from './opening-hours.js';
-import { needLabel, propertyLabel, reasonPlainEnglish, sourceLabel, statusLabel } from './need-labels.js';
+import {
+  needLabel,
+  propertyLabel,
+  reasonPlainEnglish,
+  sourceLabel,
+  STAFF_REPLY_BADGE,
+  STAFF_REPLY_DISCLAIMER,
+  statusLabel,
+} from './need-labels.js';
 import type { StopAssessmentView } from './stop-assessment.js';
 import type { PlannerNeed, PlannerStop, StopVisit } from '../types.js';
 
@@ -24,6 +32,8 @@ export type ExportInput = {
   needs: PlannerNeed[];
   researchResults: Record<string, ExportStopResult | undefined>;
   assessments: Record<string, StopAssessmentView | undefined>;
+  /** Replies the visitor logged locally. Included in full exports only, never in redacted ones. */
+  staffReplies?: StaffReplyLog[];
   exportedAt: string;
   /** Strip every personal requirement from the output. */
   redact: boolean;
@@ -101,13 +111,29 @@ export function questionsForStop(
     const question = questionForNeed(need, visit);
     if (!question || seen.has(question)) continue;
     seen.add(question);
-    out.push({ question, basis: reasonPlainEnglish(check, need) });
+    out.push({ question, basis: reasonPlainEnglish(check, need, view.claims) });
   }
   return out;
 }
 
-function exportedClaims(result: Extract<ExportStopResult, { status: 'success' }>) {
-  return result.record.claims
+/** Claims behind a stop's verdict: researched claims plus (full exports only) logged staff replies. */
+function claimsFor(
+  result: Extract<ExportStopResult, { status: 'success' }>,
+  view: StopAssessmentView | undefined,
+  redact: boolean,
+): EvidenceClaim[] {
+  return redact || !view ? result.record.claims : view.claims;
+}
+
+function claimKind(c: EvidenceClaim): string {
+  if (c.sourceType === 'staff_reply_logged_by_user') {
+    return `${STAFF_REPLY_BADGE} — typed in by you; not received or verified by AccessRelay`;
+  }
+  return c.verificationState === 'listing_flag' ? 'Listing flag (not a measurement)' : 'Published statement';
+}
+
+function exportedClaims(claims: readonly EvidenceClaim[]) {
+  return claims
     .filter((c) => c.state === 'known')
     .map((c) => ({
       feature: propertyLabel(c.property),
@@ -116,7 +142,26 @@ function exportedClaims(result: Extract<ExportStopResult, { status: 'success' }>
       sourceUrl: c.sourceUrl,
       quote: c.supportingQuote || null,
       retrievedAt: c.retrievedAt,
-      kind: c.verificationState === 'listing_flag' ? 'Listing flag (not a measurement)' : 'Published statement',
+      ...(c.sourceType === 'staff_reply_logged_by_user' ? { replyDate: c.observedOrPublishedAt } : {}),
+      kind: claimKind(c),
+    }));
+}
+
+function staffRepliesForExport(
+  stop: PlannerStop,
+  replies: readonly StaffReplyLog[] | undefined,
+) {
+  return (replies ?? [])
+    .filter((r) => r.stopId === stop.id)
+    .map((r) => ({
+      source: STAFF_REPLY_BADGE,
+      replyDate: r.replyDate,
+      loggedAt: r.loggedAt,
+      pastedExcerpt: r.excerpt,
+      confirmedFacts: Object.entries(r.facts).map(([property, value]) => ({
+        feature: propertyLabel(property as EvidenceProperty),
+        value,
+      })),
     }));
 }
 
@@ -125,9 +170,11 @@ export function buildExportJson(input: ExportInput): unknown {
     'Travel between venues is not checked.',
     'Accessibility information was retrieved from public venue websites and has not been independently verified.',
     'Email drafts were not sent automatically.',
+    STAFF_REPLY_DISCLAIMER,
   ];
   if (input.redact) {
     warnings.push('Redacted export: personal access requirements, per-need verdicts and visit times are not included.');
+    warnings.push('Redacted export: staff replies you logged locally are not included.');
   } else {
     warnings.push(PERSONAL_EXPORT_WARNING);
   }
@@ -149,7 +196,7 @@ export function buildExportJson(input: ExportInput): unknown {
         officialWebsiteUrl: stop.officialWebsiteUrl ?? null,
         researchStatus: result?.status ?? 'idle',
         contactEmail: success?.contactEmail ?? null,
-        publishedFindings: success ? exportedClaims(success) : [],
+        publishedFindings: success ? exportedClaims(claimsFor(success, view, input.redact)) : [],
         actionableQuestionsToAskVenueStaff: questionsForStop(stop, input),
       };
       if (input.redact) return base;
@@ -161,17 +208,18 @@ export function buildExportJson(input: ExportInput): unknown {
           : null,
         openingHoursOnVisitDay: hours,
         overallAssessment: view ? statusLabel(view.assessment.status) : null,
+        staffReplies: staffRepliesForExport(stop, input.staffReplies),
         needsRefresh: view?.needsRefresh ?? false,
         caveats: view?.assessment.caveats ?? [],
         perNeed:
           view && success
             ? view.assessment.checks.map((check) => {
                 const need = input.needs.find((n) => n.id === check.requirementId);
-                const claim = success.record.claims[check.claimIndices[0] ?? -1];
+                const claim = claimsFor(success, view, false)[check.claimIndices[0] ?? -1];
                 return {
                   need: need ? needLabel(need) : 'Requirement',
                   verdict: statusLabel(check.status),
-                  explanation: need ? reasonPlainEnglish(check, need) : null,
+                  explanation: need ? reasonPlainEnglish(check, need, view.claims) : null,
                   quote: claim?.supportingQuote || null,
                   sourceUrl: claim?.sourceUrl ?? null,
                 };
@@ -206,6 +254,7 @@ export function buildExportTxt(input: ExportInput): string {
     'WARNINGS:',
     '- Travel between venues is not checked.',
     '- Accessibility information has not been independently verified.',
+    `- ${STAFF_REPLY_DISCLAIMER}`,
     '',
     'STOPS:',
   ];
@@ -231,14 +280,14 @@ export function buildExportTxt(input: ExportInput): string {
         lines.push('   Your needs:');
         view.assessment.checks.forEach((check) => {
           const need = input.needs.find((n) => n.id === check.requirementId);
-          const claim = result.record.claims[check.claimIndices[0] ?? -1];
+          const claim = claimsFor(result, view, false)[check.claimIndices[0] ?? -1];
           lines.push(`   - ${need ? needLabel(need) : 'Requirement'}: ${statusLabel(check.status)}`);
-          if (need) lines.push(`     ${reasonPlainEnglish(check, need)}`);
+          if (need) lines.push(`     ${reasonPlainEnglish(check, need, view.claims)}`);
           if (claim?.supportingQuote) lines.push(`     Quote: “${claim.supportingQuote}”`);
           if (claim?.sourceUrl) lines.push(`     Source: ${claim.sourceUrl}`);
         });
       }
-      const claims = exportedClaims(result);
+      const claims = exportedClaims(claimsFor(result, view, input.redact));
       if (claims.length > 0) {
         lines.push('   Published findings:');
         claims.forEach((c) => {
@@ -246,6 +295,20 @@ export function buildExportTxt(input: ExportInput): string {
           lines.push(`   - ${c.feature}: ${c.value === true ? 'yes' : c.value === false ? 'no' : String(c.value)} (${c.source}; ${c.kind})${quote}`);
           lines.push(`     ${c.sourceUrl}`);
         });
+      }
+      if (!input.redact) {
+        const replies = staffRepliesForExport(stop, input.staffReplies);
+        if (replies.length > 0) {
+          lines.push(`   Staff replies you logged (${STAFF_REPLY_BADGE}):`);
+          replies.forEach((r) => {
+            lines.push(`   - Reply dated ${r.replyDate} (logged ${r.loggedAt})`);
+            r.confirmedFacts.forEach((f) =>
+              lines.push(`     ${f.feature}: ${f.value === true ? 'yes' : f.value === false ? 'no' : `${String(f.value)} cm`}`),
+            );
+            lines.push(`     Pasted excerpt: “${r.pastedExcerpt}”`);
+          });
+          lines.push(`   (${STAFF_REPLY_DISCLAIMER})`);
+        }
       }
       const questions = questionsForStop(stop, input);
       lines.push('   Actionable Questions to Ask Venue Staff:');

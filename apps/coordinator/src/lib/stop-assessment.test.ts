@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { EvidenceClaim, VenueEvidenceRecord } from '@accessrelay/contracts';
+import type { EvidenceClaim, StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
+import { reasonPlainEnglish, sourceLabel } from './need-labels.js';
 import {
   assessStop,
   deriveAssessments,
@@ -123,5 +124,88 @@ describe('derived per-stop assessments', () => {
     });
     expect(Object.keys(out)).toEqual(['s1']);
     expect(out.s1?.needsRefresh).toBe(false);
+  });
+
+  it('shows the nuanced lift message, not "no published information", when only lift_present is known', () => {
+    const liftNeed: PlannerNeed = { id: 'need-lift', kind: 'lift', level: 'required' };
+    const withLift: StoredSuccess = {
+      ...result(),
+      record: {
+        ...record,
+        claims: [
+          claim('lift_present', true, 'A lift serves all floors of the museum.'),
+          { ...claim('lift_state', null, 'Lift status is not stated.'), state: 'unknown' },
+        ],
+      },
+    };
+    const view = assessStop({ stop, result: withLift, needs: [liftNeed], visit, evaluationTime: NOW });
+    const check = view.assessment.checks[0];
+    expect(check).toMatchObject({ status: 'unknown', reasonCode: 'LIFT_PRESENT_UNCONFIRMED', claimIndices: [0] });
+    expect(view.assessment.status).toBe('unknown');
+    const text = reasonPlainEnglish(check, liftNeed, view.claims);
+    expect(text).toBe(
+      'Lift reported on official website (quoted below) — live visit-day operation still needs confirmation.',
+    );
+    expect(text).not.toMatch(/no published information/i);
+    expect(view.claims[check?.claimIndices[0] ?? -1]?.supportingQuote).toBe('A lift serves all floors of the museum.');
+  });
+
+  describe('logged staff replies', () => {
+    const needsAll: PlannerNeed[] = [
+      { id: 'need-step', kind: 'step_free', level: 'required' },
+      { id: 'need-width', kind: 'min_clear_width_cm', level: 'required', value: 90 },
+      { id: 'need-lift', kind: 'lift', level: 'required' },
+    ];
+    const empty: StoredSuccess = { ...result(), record: { ...record, claims: [] } };
+    const reply = (facts: StaffReplyLog['facts']): StaffReplyLog => ({
+      id: 'r1',
+      stopId: 's1',
+      replyDate: '2026-12-11',
+      excerpt: 'Our entrance is level, the doors are 95 cm wide and the lift is in service.',
+      loggedAt: '2026-12-12T08:00:00.000Z',
+      facts,
+    });
+
+    it('transitions Needs confirmation to Meets and to Conflicts without touching the stored record', () => {
+      const before = assessStop({ stop, result: empty, needs: needsAll, visit, evaluationTime: NOW });
+      expect(before.assessment.status).toBe('unknown');
+
+      const meets = assessStop({
+        stop,
+        result: empty,
+        needs: needsAll,
+        visit,
+        evaluationTime: NOW,
+        staffReplies: [reply({ step_free_entrance: true, clear_width_cm: 95, lift_state: true })],
+      });
+      expect(meets.assessment.status).toBe('meets');
+      expect(meets.claims.every((c) => c.sourceType === 'staff_reply_logged_by_user')).toBe(true);
+      expect(sourceLabel('staff_reply_logged_by_user')).toBe('Staff reply (logged locally)');
+      expect(reasonPlainEnglish(meets.assessment.checks[0], needsAll[0]!, meets.claims)).toMatch(/staff reply you logged/i);
+      expect(empty.record.claims).toHaveLength(0);
+
+      const conflicts = assessStop({
+        stop,
+        result: empty,
+        needs: needsAll,
+        visit,
+        evaluationTime: NOW,
+        staffReplies: [reply({ step_free_entrance: true, clear_width_cm: 80, lift_state: true })],
+      });
+      expect(conflicts.assessment.status).toBe('conflicts');
+    });
+
+    it('ignores replies for other stops and flows through deriveAssessments', () => {
+      const other = { ...reply({ step_free_entrance: false }), stopId: 's2' };
+      const out = deriveAssessments({
+        stops: [stop],
+        stopVisits: [visit],
+        needs: [needsAll[0]!],
+        researchResults: { s1: empty },
+        evaluationTime: NOW,
+        staffReplies: [other, reply({ step_free_entrance: true })],
+      });
+      expect(out.s1?.assessment.status).toBe('meets');
+    });
   });
 });

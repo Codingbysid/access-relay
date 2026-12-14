@@ -156,6 +156,7 @@ export const EVIDENCE_SOURCE_TYPES = [
   'official_website',
   'agentic_venue',
   'staff_published',
+  'staff_reply_logged_by_user',
 ] as const;
 
 export const EVIDENCE_VERIFICATION_STATES = [

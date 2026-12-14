@@ -5,8 +5,8 @@
  * public evidence record, and the evaluation time. Editing needs or dates after
  * research therefore updates every downstream step immediately.
  */
-import { evaluateEvidence, type EvidenceAssessment } from '@accessrelay/access-engine';
-import type { VenueEvidenceRecord } from '@accessrelay/contracts';
+import { evaluateEvidence, staffReplyToClaims, type EvidenceAssessment } from '@accessrelay/access-engine';
+import type { EvidenceClaim, StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
 import { buildProfileForStop } from './needs-profile.js';
 import type { PlannerNeed, PlannerStop, StopVisit } from '../types.js';
 
@@ -25,6 +25,11 @@ export type StoredSuccess = {
 
 export type StopAssessmentView = {
   assessment: EvidenceAssessment;
+  /**
+   * The claims `assessment.checks[].claimIndices` point into: the researched record's claims
+   * followed by claims derived from staff replies the visitor logged locally.
+   */
+  claims: EvidenceClaim[];
   /** Why this evidence should be refreshed before the visitor relies on it. */
   staleReasons: string[];
   needsRefresh: boolean;
@@ -58,18 +63,38 @@ export function staleReasonsFor(
   return reasons;
 }
 
+/** Claims for a stop from replies the visitor logged in this browser (never sent anywhere). */
+export function staffReplyClaimsForStop(
+  stop: PlannerStop,
+  record: VenueEvidenceRecord,
+  staffReplies: readonly StaffReplyLog[] | undefined,
+): EvidenceClaim[] {
+  const venue = {
+    venueId: record.venueId ?? record.placeId ?? stop.id,
+    branchName: record.displayName || stop.label,
+    sourceUrl: stop.officialWebsiteUrl ?? record.websiteUri ?? 'urn:accessrelay:staff-reply-logged-locally',
+  };
+  return (staffReplies ?? [])
+    .filter((reply) => reply.stopId === stop.id)
+    .flatMap((reply) => staffReplyToClaims(reply, venue));
+}
+
 export function assessStop(input: {
   stop: PlannerStop;
   result: StoredSuccess;
   needs: PlannerNeed[];
   visit: StopVisit | undefined;
   evaluationTime: string;
+  staffReplies?: readonly StaffReplyLog[];
 }): StopAssessmentView {
   const { stop, result, needs, visit, evaluationTime } = input;
+  const staffClaims = staffReplyClaimsForStop(stop, result.record, input.staffReplies);
+  const record: VenueEvidenceRecord =
+    staffClaims.length > 0 ? { ...result.record, claims: [...result.record.claims, ...staffClaims] } : result.record;
   const staleReasons = staleReasonsFor(result.researchedFor, researchedForStop(stop, visit));
   let assessment: EvidenceAssessment;
   if (visit) {
-    assessment = evaluateEvidence(result.record, buildProfileForStop(needs, visit), evaluationTime);
+    assessment = evaluateEvidence(record, buildProfileForStop(needs, visit), evaluationTime);
   } else {
     assessment = {
       venueId: stop.label,
@@ -94,7 +119,7 @@ export function assessStop(input: {
       caveats: [...assessment.caveats, ...staleReasons.map((reason) => `Refresh needed: ${reason}`)],
     };
   }
-  return { assessment, staleReasons, needsRefresh: staleReasons.length > 0 };
+  return { assessment, claims: record.claims, staleReasons, needsRefresh: staleReasons.length > 0 };
 }
 
 export function deriveAssessments(input: {
@@ -103,6 +128,7 @@ export function deriveAssessments(input: {
   needs: PlannerNeed[];
   researchResults: Record<string, { status: string } | undefined>;
   evaluationTime: string;
+  staffReplies?: readonly StaffReplyLog[];
 }): Record<string, StopAssessmentView> {
   const out: Record<string, StopAssessmentView> = {};
   input.stops.forEach((stop, index) => {
@@ -115,6 +141,7 @@ export function deriveAssessments(input: {
       needs: input.needs,
       visit,
       evaluationTime: input.evaluationTime,
+      ...(input.staffReplies ? { staffReplies: input.staffReplies } : {}),
     });
   });
   return out;

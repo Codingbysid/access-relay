@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { EvidenceClaim, VenueEvidenceRecord } from '@accessrelay/contracts';
+import type { EvidenceClaim, StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
 import { hoursForVisitDay, visitOutsidePublishedHours } from '../../lib/opening-hours.js';
 import { mergePlacesClaims } from '../../lib/places-evidence.js';
 import { buildEvidenceRecord, type ResearchApiResult } from '../../lib/research-api.js';
 import { researchThroughPlanner, type ResearchPath } from '../../lib/planner-runtime.js';
 import { labelForStoredPath, summarizeTraces, type AgentExecutionTrace } from '../../lib/agent-trace.js';
 import { AgentTracePanel } from '../AgentTracePanel.js';
-import { needLabel, reasonPlainEnglish } from '../../lib/need-labels.js';
+import { needLabel, reasonPlainEnglish, STAFF_REPLY_BADGE } from '../../lib/need-labels.js';
+import { repliesForStop } from '../../lib/staff-replies.js';
+import { StaffReplyControl } from './StaffReplyControl.js';
 import {
   researchedForStop,
   type ResearchedFor,
@@ -27,6 +29,10 @@ type Props = {
   /** Agent Execution Traces by stop id. Held in memory only (never persisted). */
   traces?: Record<string, AgentExecutionTrace>;
   onTraceChange?: (stopId: string, trace: AgentExecutionTrace) => void;
+  /** Staff replies logged locally by the visitor (never uploaded). */
+  staffReplies?: StaffReplyLog[];
+  onStaffReplyAdd?: (reply: StaffReplyLog) => void;
+  onStaffReplyRemove?: (replyId: string) => void;
   onNext: () => void;
   onBack: () => void;
   protocolOpen?: boolean;
@@ -100,6 +106,7 @@ function ResearchTimer({ startedAt }: { startedAt: string }) {
 
 function sourceBadge(claim: EvidenceClaim | undefined): string {
   if (!claim) return '';
+  if (claim.sourceType === 'staff_reply_logged_by_user') return STAFF_REPLY_BADGE;
   if (claim.sourceType === 'google_places') return 'Google Places listing';
   if (claim.extractionMethod === 'gemini_grounded') return 'Official website · AI grounded';
   if (claim.extractionMethod === 'heuristic_fallback') return 'Official website · Keyword fallback';
@@ -148,6 +155,9 @@ export function Step4ConsentResearch({
   onResultsChange,
   traces = {},
   onTraceChange,
+  staffReplies = [],
+  onStaffReplyAdd,
+  onStaffReplyRemove,
   onNext,
   onBack,
   onProtocolOpen,
@@ -469,11 +479,8 @@ export function Step4ConsentResearch({
                               );
                               const claim =
                                 check && check.claimIndices[0] !== undefined
-                                  ? result.record.claims[check.claimIndices[0]]
+                                  ? view.claims[check.claimIndices[0]]
                                   : undefined;
-                              const liftPresence = result.record.claims.find(
-                                (c) => c.property === 'lift_present' && c.state === 'known',
-                              );
                               const status = check?.status ?? 'unknown';
                               const isNote = need.kind === 'unassessed';
                               const label = isNote
@@ -492,16 +499,10 @@ export function Step4ConsentResearch({
                                     </span>
                                   </div>
                                   <p className="need-breakdown__reason">
-                                    {reasonPlainEnglish(check, need)}
+                                    {reasonPlainEnglish(check, need, view.claims)}
                                   </p>
                                   {claim?.supportingQuote ? (
                                     <q className="claim-quote">{claim.supportingQuote}</q>
-                                  ) : null}
-                                  {need.kind === 'lift' && liftPresence ? (
-                                    <p className="need-breakdown__reason">
-                                      The venue mentions a lift: <q className="claim-quote">{liftPresence.supportingQuote}</q>{' '}
-                                      Whether it is working on your visit day is not published.
-                                    </p>
                                   ) : null}
                                   <div className="claim-meta">
                                     {claim ? (
@@ -516,7 +517,7 @@ export function Step4ConsentResearch({
                                     ) : (
                                       <span className="stop-sub">Researched — no published info found</span>
                                     )}
-                                    {claim?.sourceUrl ? (
+                                    {claim?.sourceUrl && claim.sourceType !== 'staff_reply_logged_by_user' ? (
                                       <a
                                         href={claim.sourceUrl}
                                         target="_blank"
@@ -540,6 +541,16 @@ export function Step4ConsentResearch({
                               </li>
                             ))}
                           </ul>
+                        ) : null}
+
+                        {onStaffReplyAdd && onStaffReplyRemove ? (
+                          <StaffReplyControl
+                            stopId={stop.id}
+                            stopLabel={stop.label}
+                            replies={repliesForStop(staffReplies, stop.id)}
+                            onAdd={onStaffReplyAdd}
+                            onRemove={onStaffReplyRemove}
+                          />
                         ) : null}
 
                         {result.warnings.length > 0 ? (

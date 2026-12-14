@@ -2622,3 +2622,151 @@ select {
   min-height: 44px;
   min-width: 44px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Staff reply log (local only) and Step 5 narrow-viewport hardening
+   ═══════════════════════════════════════════════════════════════════════════ */
+.staff-reply {
+  margin-top: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.staff-reply > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.staff-reply__body {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0 0.85rem 0.85rem;
+  min-width: 0;
+}
+
+.staff-reply__disclaimer,
+.staff-reply__body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.staff-reply__list,
+.staff-reply__facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.staff-reply__item {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.staff-reply__item .btn-ghost {
+  justify-self: start;
+}
+
+.staff-reply__item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.staff-reply__facts-fieldset {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.staff-reply__fact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+}
+
+.staff-reply__fact-label {
+  flex: 1 1 11rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.staff-reply__fact-input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.staff-reply__errors {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.export-stop-row__reply {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* Step 5: long venue names, badges, addresses and actions must wrap, never widen the page. */
+.email-draft-card,
+.email-draft-card .field,
+.email-draft-card .input,
+.email-draft-card textarea,
+.draft-not-sent-banner,
+.draft-outdated {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.email-draft-header > div > *,
+.email-draft-header > .draft-not-sent-pill {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.draft-not-sent-banner {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.email-draft-card .field-label,
+.email-draft-card .field-hint,
+.email-draft-card .inline-error,
+.consent-checkbox > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .draft-not-sent-pill {
+    white-space: normal;
+  }
+
+  .email-draft-actions > * {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+}

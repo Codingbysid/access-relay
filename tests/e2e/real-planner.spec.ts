@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const RESEARCH_BODY = {
   schemaVersion: '1.0',
@@ -146,5 +146,165 @@ test.describe('real-venue planner', () => {
     expect(visible.every((s) => s.w >= 24 && s.h >= 24)).toBe(true);
     const primary = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox();
     expect(primary && primary.height >= 44 && primary.width >= 44).toBeTruthy();
+  });
+});
+
+const LONG_VENUE =
+  'Supercalifragilisticexpialidocious-Museum-of-Accessible-Heritage-and-Contemporary-Arts-Foundation Trust';
+const LONG_EMAIL =
+  'visitor-services-with-a-very-long-address-for-accessibility-enquiries@example-museum-of-accessible-heritage.test';
+const LIFT_QUOTE = 'Two passenger lifts serve every floor of the museum.';
+
+async function stubLiftOnlyResearch(page: Page, email: string | null): Promise<void> {
+  await page.route('**/api/v1/places/search', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'off', requestId: 'e2e' } }),
+    }),
+  );
+  await page.route('**/api/v1/demo/session', (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
+  );
+  await page.route('**/api/v1/research/venue-facts', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...RESEARCH_BODY,
+        claims: [
+          {
+            property: 'lift_present',
+            value: true,
+            state: 'known',
+            supportingQuote: LIFT_QUOTE,
+            sourceUrl: 'https://example-museum.test/visit',
+            observedOrPublishedAt: null,
+            extractionMethod: 'heuristic_fallback',
+          },
+        ],
+        contactEmail: email,
+        extractionMode: 'heuristic_fallback',
+      }),
+    }),
+  );
+}
+
+async function reachLiftResearch(page: Page, venueName: string): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Area or city').fill('Edinburgh');
+  await page.getByRole('button', { name: 'Find stops →' }).click();
+  await page.getByRole('tab', { name: 'Enter official venue website' }).click();
+  await page.getByLabel('Venue name').fill(venueName);
+  await page.getByLabel('Official venue website URL').fill('https://example-museum.test/');
+  await page.getByRole('button', { name: '+ Add this venue' }).click();
+  await page.getByRole('button', { name: 'Set dates & needs →' }).click();
+  await page.getByLabel('Date').first().fill('2026-12-11');
+  await page.getByRole('group', { name: 'Level for Lift access' }).getByText('Required', { exact: true }).click();
+  await page.getByRole('button', { name: 'Review & research →' }).click();
+  await page.getByRole('button', { name: 'Approve & start research' }).click();
+  await expect(page.getByRole('list', { name: /Per-need findings/ })).toBeVisible();
+}
+
+async function recordLiftReply(page: Page, answer: 'Yes' | 'No', excerpt: string): Promise<void> {
+  const panel = page.locator('.staff-reply').first();
+  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    await panel.locator('summary').click();
+  }
+  await panel.getByLabel('Date of reply').fill('2026-12-10');
+  await panel.getByLabel('Paste the staff reply (or the relevant part)').fill(excerpt);
+  await panel.getByLabel('Lift operational for my visit').selectOption({ label: answer });
+  await panel.getByRole('button', { name: 'Save staff reply' }).click();
+}
+
+test.describe('lift messaging and staff replies', () => {
+  test('lift reported on the website is never shown as "no published information"', async ({ page }) => {
+    await stubLiftOnlyResearch(page, 'hello@example-museum.test');
+    await reachLiftResearch(page, 'Example Museum');
+    const row = page.locator('.need-breakdown__row', { hasText: 'Lift access' });
+    await expect(row).toContainText(
+      'Lift reported on official website (quoted below) — live visit-day operation still needs confirmation.',
+    );
+    await expect(row).toContainText(LIFT_QUOTE);
+    await expect(row).toContainText('Needs confirmation');
+    await expect(row).not.toContainText(/no published info/i);
+    await expect(page.locator('.research-status-row').getByText('Needs confirmation')).toBeVisible();
+  });
+
+  test('a logged staff reply moves the card live, persists, resumes and is exported', async ({ page }) => {
+    test.setTimeout(90_000);
+    await stubLiftOnlyResearch(page, 'hello@example-museum.test');
+    await reachLiftResearch(page, 'Example Museum');
+    await page.getByRole('button', { name: 'Draft staff emails →' }).click();
+    const card = page.locator('.email-draft-card').first();
+    await expect(card.getByText('Needs confirmation')).toBeVisible();
+    await expect(page.getByText('Draft — not sent').first()).toBeVisible();
+
+    await card.locator('summary', { hasText: 'Record a staff reply' }).click();
+    await expect(card).toContainText(
+      'AccessRelay does not send or monitor emails; replies you paste stay in your browser.',
+    );
+    // An empty submission is rejected with guidance and nothing is recorded.
+    await card.getByRole('button', { name: 'Save staff reply' }).click();
+    await expect(card.getByRole('alert')).toContainText(/Paste the part of the staff reply/);
+
+    // The staff say the lift is NOT operational: Needs confirmation -> Conflicts.
+    await recordLiftReply(page, 'No', 'Hello, sorry - the lift is out of order on the 11th. Regards, Sam');
+    await expect(card.getByText('Conflicts with a requirement')).toBeVisible();
+    await expect(card).toContainText('Staff reply (logged locally)');
+
+    // Remove it and log a positive reply: -> Meets stated requirements (card stays visible).
+    await card.getByRole('button', { name: /Remove staff reply dated 2026-12-10/ }).click();
+    await expect(card.getByText('Needs confirmation')).toBeVisible();
+    await recordLiftReply(page, 'Yes', 'Hello, the lift is working on the 11th. Regards, Sam');
+    await expect(card.getByText('Meets stated requirements')).toBeVisible();
+    await expect(card).toContainText(/no confirmation email is needed/i);
+
+    await page.getByRole('button', { name: 'Save & export →' }).click();
+    await page.getByRole('button', { name: 'Save to browser storage' }).click();
+    await expect(page.getByRole('list', { name: 'Saved outings' })).toBeVisible();
+
+    const stored = await page.evaluate(() => localStorage.getItem('accessrelay-saved-outings') ?? '');
+    expect(stored).toContain('the lift is working on the 11th');
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export TXT' }).click();
+    const download = await downloadPromise;
+    const { readFile } = await import('node:fs/promises');
+    const txt = await readFile(await download.path(), 'utf8');
+    expect(txt).toContain('Staff reply (logged locally)');
+    expect(txt).toContain('the lift is working on the 11th');
+    expect(txt).toContain('Reply dated 2026-12-10');
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Resume saved outing' }).click();
+    const liftRow = page.locator('.need-breakdown__row', { hasText: 'Lift access' });
+    await expect(liftRow).toContainText('Meets');
+    await expect(liftRow).toContainText('Staff reply (logged locally)');
+    await expect(page.locator('.research-status-row').getByText('Meets stated requirements')).toBeVisible();
+  });
+
+  test('populated Step 5 stays within 320px with long venue names and emails', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await stubLiftOnlyResearch(page, LONG_EMAIL);
+    await reachLiftResearch(page, LONG_VENUE);
+    await page.getByRole('button', { name: 'Draft staff emails →' }).click();
+    await expect(page.getByText('Draft — not sent').first()).toBeVisible();
+    const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+
+    expect(await width()).toBeLessThanOrEqual(320);
+    await expect(page.getByLabel('To', { exact: true })).toHaveValue(LONG_EMAIL);
+
+    // Also with the staff-reply panel open, filled with unbroken text, and a saved reply listed.
+    const card = page.locator('.email-draft-card').first();
+    await card.locator('summary', { hasText: 'Record a staff reply' }).click();
+    expect(await width()).toBeLessThanOrEqual(320);
+    await recordLiftReply(page, 'No', `Unbroken${'x'.repeat(120)} lift out of order https://example-museum.test/${'a'.repeat(80)}`);
+    await expect(card.getByText('Conflicts with a requirement')).toBeVisible();
+    expect(await width()).toBeLessThanOrEqual(320);
+
+    await page.getByRole('button', { name: 'Save & export →' }).click();
+    expect(await width()).toBeLessThanOrEqual(320);
   });
 });

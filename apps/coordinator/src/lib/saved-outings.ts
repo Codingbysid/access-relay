@@ -1,3 +1,4 @@
+import type { StaffReplyLog } from '@accessrelay/contracts';
 import type { PlannerNeed, PlannerStop, SavedOuting, StopEmailDraft, StopVisit } from '../types.js';
 
 export const STORAGE_KEY = 'accessrelay-saved-outings';
@@ -38,6 +39,7 @@ export function buildSavedOuting(input: {
   needs: PlannerNeed[];
   researchResults: Record<string, unknown>;
   emailDrafts: StopEmailDraft[];
+  staffReplies?: StaffReplyLog[];
 }): SavedOuting {
   return {
     id: `outing-${Date.now().toString(36)}`,
@@ -48,5 +50,6 @@ export function buildSavedOuting(input: {
     needs: input.needs,
     researchResults: input.researchResults,
     emailDrafts: input.emailDrafts,
+    ...(input.staffReplies && input.staffReplies.length > 0 ? { staffReplies: input.staffReplies } : {}),
   };
 }

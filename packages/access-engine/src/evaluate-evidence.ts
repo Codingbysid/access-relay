@@ -38,6 +38,8 @@ export const EVIDENCE_REASON_CODES = [
   'FACILITY_UNAVAILABLE',
   'UNSUPPORTED_REQUIREMENT',
   'CLAIM_NOT_SPECIFIC',
+  /** A lift is reported on the official website, but live visit-day operation is not published. */
+  'LIFT_PRESENT_UNCONFIRMED',
 ] as const;
 
 export type EvidenceReasonCode = (typeof EVIDENCE_REASON_CODES)[number];
@@ -226,6 +228,26 @@ export function evaluateBooleanProperty(
   };
 }
 
+/**
+ * A lift need is about live visit-day operation (`lift_state`). When the official website only says
+ * a lift exists (`lift_present`), the answer is still unknown, but it is NOT "no published
+ * information": the check points at the lift claim so the visitor sees what was reported.
+ */
+function evaluateLiftNeed(requirementId: string, record: VenueEvidenceRecord): EvidenceCheck {
+  const check = evaluateBooleanProperty(requirementId, 'lift_state', 'FACILITY_UNAVAILABLE', record);
+  if (check.status !== 'unknown' || check.reasonCode !== 'MISSING_EVIDENCE') return check;
+  const presence = claimsForProperty(record, 'lift_present').filter(
+    ({ claim }) => claim.value === true && isGrounded(claim.verificationState),
+  );
+  if (presence.length === 0) return check;
+  return {
+    requirementId,
+    status: 'unknown',
+    reasonCode: 'LIFT_PRESENT_UNCONFIRMED',
+    claimIndices: presence.map(({ index }) => index),
+  };
+}
+
 /** Build an EvidenceCheck for clear_width_cm requirement. */
 function evaluateWidthProperty(
   requirementId: string,
@@ -340,7 +362,7 @@ export function evaluateEvidence(
         // Only an explicitly tagged facility is assessed. Free-text notes are never
         // keyword-matched against lift / parking / ramp evidence.
         if (requirement.facility === 'lift') {
-          check = evaluateBooleanProperty(requirement.id, 'lift_state', 'FACILITY_UNAVAILABLE', record);
+          check = evaluateLiftNeed(requirement.id, record);
         } else if (requirement.facility === 'parking') {
           check = evaluateBooleanProperty(
             requirement.id,
@@ -397,11 +419,14 @@ export function evaluateEvidence(
       'The venue\'s wording was too general to confirm one or more needs (for example galleries rather than the entrance, or access for children with additional needs rather than wheelchair users). Ask the venue directly.',
     );
   }
-  const liftRequested = profile.requirements.some(
-    (r) => r.kind === 'unassessed' && r.facility === 'lift',
+  const liftStillUnknown = profile.requirements.some(
+    (r) =>
+      r.kind === 'unassessed' &&
+      r.facility === 'lift' &&
+      checks.some((c) => c.requirementId === r.id && c.status === 'unknown'),
   );
   if (
-    liftRequested &&
+    liftStillUnknown &&
     record.claims.some((c) => c.property === 'lift_present' && c.state === 'known' && c.value === true)
   ) {
     caveats.push(

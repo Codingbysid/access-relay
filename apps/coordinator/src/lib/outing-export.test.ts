@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { EvidenceClaim } from '@accessrelay/contracts';
+import type { EvidenceClaim, StaffReplyLog } from '@accessrelay/contracts';
+import { buildSavedOuting } from './saved-outings.js';
+import { parseStoredStaffReplies } from './staff-replies.js';
 import { buildExportJson, buildExportTxt, questionsForStop, type ExportInput } from './outing-export.js';
 import { assessStop, researchedForStop } from './stop-assessment.js';
 import { removeOuting, persistOuting, loadSavedOutings, STORAGE_KEY } from './saved-outings.js';
@@ -97,5 +99,65 @@ describe('saved outings storage', () => {
     expect(store.has(STORAGE_KEY)).toBe(false);
     expect(loadSavedOutings()).toEqual([]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('staff replies logged locally', () => {
+  const reply: StaffReplyLog = {
+    id: 'r1',
+    stopId: 's1',
+    replyDate: '2026-12-11',
+    excerpt: 'CANARY_STAFF_EXCERPT: the doors are 95 cm wide.',
+    loggedAt: NOW,
+    facts: { clear_width_cm: 95, accessible_toilet: true },
+  };
+
+  function withReply(redact: boolean): ExportInput {
+    const base = input(redact);
+    const view = assessStop({ stop, result: success, needs, visit, evaluationTime: NOW, staffReplies: [reply] });
+    return { ...base, assessments: { s1: view }, staffReplies: [reply] };
+  }
+
+  it('full TXT and JSON include the reply, its badge, date, quote and the disclaimer', () => {
+    const txt = buildExportTxt(withReply(false));
+    expect(txt).toContain('Staff reply (logged locally)');
+    expect(txt).toContain('CANARY_STAFF_EXCERPT');
+    expect(txt).toContain('Reply dated 2026-12-11');
+    expect(txt).toContain('AccessRelay does not send or monitor emails; replies you paste stay in your browser.');
+    expect(txt).toContain('Doorway 91 cm: Meets requirements');
+
+    const json = buildExportJson(withReply(false)) as {
+      stops: Array<{ staffReplies: Array<{ pastedExcerpt: string; replyDate: string }>; publishedFindings: Array<{ source: string }> }>;
+    };
+    expect(json.stops[0]?.staffReplies[0]).toMatchObject({ replyDate: '2026-12-11' });
+    expect(json.stops[0]?.staffReplies[0]?.pastedExcerpt).toContain('CANARY_STAFF_EXCERPT');
+    expect(json.stops[0]?.publishedFindings.some((f) => f.source === 'Staff reply (logged locally)')).toBe(true);
+  });
+
+  it('redacted exports never include logged staff replies', () => {
+    const txt = buildExportTxt(withReply(true));
+    const json = JSON.stringify(buildExportJson(withReply(true)));
+    for (const out of [txt, json]) {
+      expect(out).not.toContain('CANARY_STAFF_EXCERPT');
+      expect(out).not.toContain('Staff reply (logged locally)—');
+    }
+    expect(json).not.toContain('pastedExcerpt');
+  });
+
+  it('persists in the saved outing and restores only well-formed replies', () => {
+    const outing = buildSavedOuting({ area: 'a', stops: [stop], stopVisits: [visit], needs, researchResults: {}, emailDrafts: [], staffReplies: [reply] });
+    const roundTripped = JSON.parse(JSON.stringify(outing)) as SavedOuting;
+    expect(parseStoredStaffReplies(roundTripped.staffReplies)).toEqual([reply]);
+    expect(buildSavedOuting({ area: 'a', stops: [], stopVisits: [], needs: [], researchResults: {}, emailDrafts: [] }).staffReplies).toBeUndefined();
+
+    const corrupted: unknown[] = [
+      { ...reply, facts: {} },
+      { ...reply, excerpt: '' },
+      { ...reply, replyDate: 'not-a-date' },
+      { id: 1 },
+      'x',
+    ];
+    expect(parseStoredStaffReplies(corrupted)).toEqual([]);
+    expect(parseStoredStaffReplies('nope')).toEqual([]);
   });
 });

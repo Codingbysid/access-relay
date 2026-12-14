@@ -1,5 +1,5 @@
 import type { EvidenceCheck } from '@accessrelay/access-engine';
-import type { EvidenceProperty, EvidenceSourceType } from '@accessrelay/contracts';
+import type { EvidenceClaim, EvidenceProperty, EvidenceSourceType } from '@accessrelay/contracts';
 import type { PlannerNeed } from '../types.js';
 
 /** Plain-language labels shared by the planner UI and the exports. */
@@ -24,9 +24,43 @@ export function needLabel(need: PlannerNeed): string {
   }
 }
 
-export function reasonPlainEnglish(check: EvidenceCheck | undefined, need: PlannerNeed): string {
+/** Exact wording shown when a lift is reported on the website but live operation is unconfirmed. */
+export const LIFT_PRESENT_UNCONFIRMED_TEXT =
+  'Lift reported on official website (quoted below) — live visit-day operation still needs confirmation.';
+
+/** Badge text for a claim logged by the visitor from a staff email reply. */
+export const STAFF_REPLY_BADGE = 'Staff reply (logged locally)';
+
+export const STAFF_REPLY_DISCLAIMER =
+  'AccessRelay does not send or monitor emails; replies you paste stay in your browser.';
+
+function drivenByStaffReply(check: EvidenceCheck, claims: readonly EvidenceClaim[] | undefined): boolean {
+  if (!claims || check.claimIndices.length === 0) return false;
+  return check.claimIndices.every((i) => claims[i]?.sourceType === 'staff_reply_logged_by_user');
+}
+
+export function reasonPlainEnglish(
+  check: EvidenceCheck | undefined,
+  need: PlannerNeed,
+  claims?: readonly EvidenceClaim[],
+): string {
   if (!check) return 'Not assessed.';
+  if (drivenByStaffReply(check, claims)) {
+    switch (check.reasonCode) {
+      case 'SUPPORTED':
+        return 'A staff reply you logged supports this requirement (AccessRelay did not receive or verify the email).';
+      case 'WIDTH_BELOW_REQUIREMENT':
+        return `A staff reply you logged gives a clear width below the ${need.value ?? ''} cm you asked for.`;
+      case 'STEP_PRESENT':
+      case 'FACILITY_UNAVAILABLE':
+        return 'A staff reply you logged says this is not available.';
+      default:
+        break;
+    }
+  }
   switch (check.reasonCode) {
+    case 'LIFT_PRESENT_UNCONFIRMED':
+      return LIFT_PRESENT_UNCONFIRMED_TEXT;
     case 'SUPPORTED':
       return 'Published information supports this requirement.';
     case 'LISTING_FLAG_ONLY':
@@ -77,6 +111,8 @@ export function sourceLabel(sourceType: EvidenceSourceType): string {
       return 'Venue agent';
     case 'staff_published':
       return 'Staff-published';
+    case 'staff_reply_logged_by_user':
+      return STAFF_REPLY_BADGE;
     default:
       return sourceType;
   }

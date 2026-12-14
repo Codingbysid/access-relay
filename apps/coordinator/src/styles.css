@@ -2080,6 +2080,8 @@ textarea {
   font-size: 0.82rem;
   color: var(--text-muted);
   margin-top: 0.35rem;
+  min-height: 32px;
+  padding: 0.35rem 0;
 }
 
 .research-warnings ul {

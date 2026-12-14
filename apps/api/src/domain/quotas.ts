@@ -78,6 +78,7 @@ export async function reserveInferenceQuota(input: {
           'RATE_LIMITED',
           `Session concurrency limit of ${input.maxConcurrent} inference requests reached.`,
           429,
+          { reason: 'session_concurrency' },
         );
       }
 

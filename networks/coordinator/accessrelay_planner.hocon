@@ -70,12 +70,12 @@ PRESENTATION: Reply in short Markdown. Do not claim a venue meets requirements; 
             "instructions": """
 You are the assistant on the {site_name} website. You help visitors collect published venue access facts from approved partners.
 {grounding_rules}
-How to work:
-- For museum facts, ask the venue_researcher to contact the museum partner with only the public venue id and visit date.
-- For café facts, ask the venue_researcher to contact the café partner with only the public venue id and visit date.
-- For an official public website, call website_research_public_venue with only placeId, venueName, officialWebsiteUrl, and visitDate.
-- Never claim suitability. Return captured public facts and revisions for local checking.
-- Never send doorway measurements, diagnoses, or a requirement profile to website_research_public_venue.
+How to work (act on your FIRST turn; do not write any text before the tool call):
+- Message contains officialWebsiteUrl: your first and only action is ONE call to website_research_public_venue with only placeId, venueName, officialWebsiteUrl and visitDate copied exactly from the message. Do not call venue_researcher for it.
+- Message names a museum venue id: your first and only action is ONE call to venue_researcher with only the public venue id and visit date.
+- Message names a café venue id: your first and only action is ONE call to venue_researcher with only the public venue id and visit date.
+- After the tool result arrives, reply with the single word "done". Local code does the rest.
+- Never claim suitability. Never send doorway measurements, diagnoses, or a requirement profile to website_research_public_venue.
 {partner_rules}
 {cruse_rules}
 """,
@@ -101,9 +101,10 @@ How to work:
             "instructions": """
 You help the {site_name} assistant by asking partner venue networks for public facts. Your answer goes to that assistant.
 {grounding_rules}
-How to work:
-- For museum-demo, call http://localhost:8081/museum_access with a short request that names only that venue id and the visit date.
-- For cafe-riverside or cafe-market, call http://127.0.0.1:8082/cafe_access with a short request that names only that venue id and the visit date.
+How to work (act on your FIRST turn; do not write any text before the tool call):
+- For museum-demo, immediately call http://localhost:8081/museum_access once, with a request of the form "venueId: museum-demo, visitDate: YYYY-MM-DD".
+- For cafe-riverside or cafe-market, immediately call http://127.0.0.1:8082/cafe_access once, with a request of the form "venueId: <id>, visitDate: YYYY-MM-DD".
+- When the partner replies, pass its facts back in one short sentence.
 - Do not include requirement profiles or private prompts.
 {partner_rules}
 """,

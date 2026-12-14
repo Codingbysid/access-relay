@@ -139,3 +139,35 @@
          },
        });
        const message = interactionMessage(userText, interaction);
+--- a/skills/agentify-website/runtime/llm.js
++++ b/skills/agentify-website/runtime/llm.js
+@@ -68,7 +68,7 @@
+   // onContentDelta: (text) => void  — streamed natural-language tokens
+-  async chat({ model, messages, tools, origin, parentSpan, onContentDelta, signal }) {
++  async chat({ model, messages, tools, origin, parentSpan, onContentDelta, signal, llmOptions }) {
+@@ -128,6 +128,11 @@
+       stream: true,
+     };
++    // AccessRelay patch 0004: short, deterministic routing turns on the funded gateway only.
++    if (this.publisherFunded && llmOptions) {
++      if (Number.isFinite(llmOptions.temperature)) body.temperature = llmOptions.temperature;
++      if (Number.isFinite(llmOptions.max_tokens)) body.max_tokens = llmOptions.max_tokens;
++      if (typeof llmOptions.reasoning_effort === "string" && llmOptions.reasoning_effort) body.reasoning_effort = llmOptions.reasoning_effort;
++    }
+     if (tools && tools.length) {
+--- a/skills/agentify-website/runtime/runner.js
++++ b/skills/agentify-website/runtime/runner.js
+@@ -580,7 +580,7 @@
+       const attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
+-        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));
++        llm.chat({ ..., signal: mergeAbortSignals(signal, ctx.composition?.signal), llmOptions: ctx.composition?.llmOptions }));
+--- a/skills/agentify-website/runtime/engine.js
++++ b/skills/agentify-website/runtime/engine.js
+@@ -606,6 +606,10 @@
+           signal: signal || null,
++          llmOptions: {
++            ...(Number.isFinite(limits?.temperature) ? { temperature: limits.temperature } : {}),
++            ...(Number.isFinite(limits?.maxOutputTokens) ? { max_tokens: limits.maxOutputTokens } : {}),
++            ...(typeof limits?.reasoningEffort === "string" && limits.reasoningEffort ? { reasoning_effort: limits.reasoningEffort } : {}),
++          },
+           deadline: Date.now() + (Number.isFinite(limits?.deadlineMs) ? limits.deadlineMs : 90_000),

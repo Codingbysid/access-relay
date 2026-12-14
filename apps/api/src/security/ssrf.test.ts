@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assertPublicHttpUrl,
   discoverSameOriginAccessLinks,
+  htmlToBlockText,
   htmlToPlainText,
   isBlockedIpAddress,
   orderValidatedIpsIpv4First,
@@ -110,6 +111,17 @@ describe('html helpers', () => {
     );
     expect(text).toContain('Wheelchair access via ramp');
     expect(text).not.toContain('alert');
+  });
+
+  it('keeps one line per block so navigation never fuses with a sentence', () => {
+    const text = htmlToBlockText(
+      '<nav><a>Home</a><a>Visit</a></nav><p>All floors are accessible via lift.</p><ul><li>Free wheelchair loan</li></ul>',
+    );
+    expect(text.split('\n')).toEqual([
+      'Home Visit',
+      'All floors are accessible via lift.',
+      'Free wheelchair loan',
+    ]);
   });
 
   it('discovers same-origin accessibility/contact links only', () => {

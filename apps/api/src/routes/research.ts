@@ -19,6 +19,36 @@ type ResearchBody = {
 
 /** Per-call output cap for server-funded extraction (never above the shared inference cap). */
 const RESEARCH_MAX_OUTPUT_TOKENS = 1024;
+/**
+ * A concurrency decline is transient (another stop's call is finishing), so wait briefly and retry.
+ * Run, token and global daily caps are never retried: those decline permanently.
+ */
+const CONCURRENCY_RETRY_DELAYS_MS = [150, 300, 600, 1200];
+
+function isSessionConcurrencyDecline(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.statusCode === 429 &&
+    typeof error.details === 'object' &&
+    error.details !== null &&
+    (error.details as { reason?: unknown }).reason === 'session_concurrency'
+  );
+}
+
+async function reserveWithConcurrencyRetry<T>(
+  attempt: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (let i = 0; ; i += 1) {
+    try {
+      return await attempt();
+    } catch (error) {
+      const delay = CONCURRENCY_RETRY_DELAYS_MS[i];
+      if (delay === undefined || !isSessionConcurrencyDecline(error) || signal?.aborted) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
 
 function asOptionalString(value: unknown, field: string): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
@@ -70,6 +100,13 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
         }
       }
 
+      // Cancel in-flight fetches and model calls if the client disconnects before we reply.
+      // Attach to reply.raw (not request.raw, whose 'close' fires as soon as POST body parsing finishes).
+      const abort = new AbortController();
+      const onClose = () => {
+        if (!reply.raw.writableFinished) abort.abort(new Error('client closed request'));
+      };
+
       // Server-funded Gemini extraction is only available to a verified funded session and
       // always goes through the shared atomic quota path. No session means keyword matching.
       let inference: InferenceGate | undefined;
@@ -86,22 +123,29 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
             ? runIdHeader.trim().slice(0, 120)
             : `research-${crypto.randomUUID()}`;
         const maxOutputTokens = Math.min(RESEARCH_MAX_OUTPUT_TOKENS, config.inferenceMaxOutputTokens);
+        // Research stops run side by side, so a session may hold at least the configured
+        // concurrency even when its token was minted with a lower cap.
+        const maxConcurrent = Math.max(claims.maxConcurrent, config.inferenceMaxConcurrentPerSession);
         inference = {
           maxOutputTokens,
           maxTokensPerRun: config.inferenceMaxTokensPerRun,
           reserve: (tokenReserve) =>
-            reserveInferenceQuota({
-              db: app.db,
-              sessionId: claims.sid,
-              runId,
-              maxRuns: claims.maxRuns,
-              maxConcurrent: claims.maxConcurrent,
-              maxCallsPerRun: config.inferenceMaxCallsPerRun,
-              maxTokensPerRun: config.inferenceMaxTokensPerRun,
-              tokenReserve,
-              dailyTokenLimit: config.aiGlobalDailyTokenLimit,
-              now: app.now(),
-            }),
+            reserveWithConcurrencyRetry(
+              () =>
+                reserveInferenceQuota({
+                  db: app.db,
+                  sessionId: claims.sid,
+                  runId,
+                  maxRuns: claims.maxRuns,
+                  maxConcurrent,
+                  maxCallsPerRun: config.inferenceMaxCallsPerRun,
+                  maxTokensPerRun: config.inferenceMaxTokensPerRun,
+                  tokenReserve,
+                  dailyTokenLimit: config.aiGlobalDailyTokenLimit,
+                  now: app.now(),
+                }),
+              abort.signal,
+            ),
           settle: (reservation, settledTokens) =>
             settleInferenceQuota({
               db: app.db,
@@ -111,12 +155,7 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
         };
       }
 
-      // Cancel in-flight fetches and model calls if the client disconnects before we reply.
-      // Attach to reply.raw (not request.raw, whose 'close' fires as soon as POST body parsing finishes).
-      const abort = new AbortController();
-      const onClose = () => {
-        if (!reply.raw.writableFinished) abort.abort(new Error('client closed request'));
-      };
+
       reply.raw.on('close', onClose);
 
       try {

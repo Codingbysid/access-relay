@@ -354,14 +354,8 @@ export async function safeFetchText(
   }
 }
 
-/** Strip tags to plain text for grounded extraction (lossy, intentional). */
-export function htmlToPlainText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
+function decodeBasicEntities(text: string): string {
+  return text
     .replace(/&nbsp;|&#160;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -370,9 +364,39 @@ export function htmlToPlainText(html: string): string {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&rsquo;|&#8217;|&lsquo;|&#8216;/gi, "'")
     .replace(/&rdquo;|&#8221;|&ldquo;|&#8220;/gi, '"')
-    .replace(/&ndash;|&#8211;|&mdash;|&#8212;/gi, '-')
+    .replace(/&ndash;|&#8211;|&mdash;|&#8212;/gi, '-');
+}
+
+function stripNonContent(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+}
+
+/** Strip tags to plain text for grounded extraction (lossy, intentional). */
+export function htmlToPlainText(html: string): string {
+  return decodeBasicEntities(stripNonContent(html).replace(/<[^>]+>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Like htmlToPlainText but keeps one line per block element (paragraph, list item, heading,
+ * table cell, line break). Sentences are then split on real block boundaries instead of being
+ * fused with neighbouring navigation text.
+ */
+export function htmlToBlockText(html: string): string {
+  const withBreaks = stripNonContent(html).replace(
+    /<\/?(?:p|li|ul|ol|div|section|article|header|footer|nav|main|aside|h[1-6]|tr|td|th|table|br|dt|dd|blockquote)\b[^>]*>/gi,
+    '\n',
+  );
+  return decodeBasicEntities(withBreaks.replace(/<[^>]+>/g, ' '))
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line) => line.length > 0)
+    .join('\n');
 }
 
 function accessLinkScore(href: string, raw: string): number {

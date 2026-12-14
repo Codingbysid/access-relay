@@ -25,13 +25,21 @@ function landingHtml(extraLinks: string[] = ['/accessibility/']): string {
 type ModelBehaviour = 'ok' | 'upstream_error';
 
 /** Outbound fetch used by venue research: serves site pages and answers the model call. */
-function makeFetch(options: { links?: string[]; model?: ModelBehaviour; usageTokens?: number } = {}) {
+function makeFetch(
+  options: { links?: string[]; model?: ModelBehaviour; usageTokens?: number; modelDelayMs?: number } = {},
+) {
   const modelCalls: string[] = [];
-  const impl = vi.fn(async (input: string | URL) => {
+  const impl = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/chat/completions')) {
       modelCalls.push(url);
+      if (options.modelDelayMs) await new Promise((resolve) => setTimeout(resolve, options.modelDelayMs));
       if (options.model === 'upstream_error') return new Response('boom', { status: 500 });
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> };
+      const line = (body.messages[1]?.content ?? '')
+        .split('\n')
+        .find((l) => l.includes('The main entrance is step-free and level.'));
+      const sentenceId = line ? /^\[(S\d+)\]/.exec(line)?.[1] : undefined;
       return Response.json({
         usage: { total_tokens: options.usageTokens ?? 100 },
         choices: [
@@ -43,7 +51,7 @@ function makeFetch(options: { links?: string[]; model?: ModelBehaviour; usageTok
                     property: 'step_free_entrance',
                     value: true,
                     state: 'known',
-                    supportingQuote: 'The main entrance is step-free and level.',
+                    sentenceId,
                   },
                 ],
               }),
@@ -89,8 +97,8 @@ describe('POST /api/v1/research/venue-facts shared inference quota (real Postgre
       aiGlobalDailyTokenLimit: 50_000,
       publicCoordinatorOrigin: COORDINATOR,
       inferenceMaxRunsPerSession: 3,
-      inferenceMaxConcurrentPerSession: 2,
-      inferenceMaxCallsPerRun: 12,
+      inferenceMaxConcurrentPerSession: 3,
+      inferenceMaxCallsPerRun: 24,
       inferenceMaxTokensPerRun: 12_000,
       inferenceMaxOutputTokens: 2048,
       demoSessionRateLimitMax: 100,
@@ -156,7 +164,7 @@ describe('POST /api/v1/research/venue-facts shared inference quota (real Postgre
     return result.rows[0];
   }
 
-  it('reserves, calls the model once per page, and settles the real token usage', async () => {
+  it('reserves, calls the model ONCE per venue, and settles the real token usage', async () => {
     const deps = makeFetch({ usageTokens: 123 });
     const app = await serverWith(baseConfig, deps);
     const token = await mintToken(app);
@@ -167,14 +175,60 @@ describe('POST /api/v1/research/venue-facts shared inference quota (real Postgre
     expect(body.extractionMode).toBe('gemini_grounded');
     expect(body.claims.some((c: { extractionMethod: string }) => c.extractionMethod === 'gemini_grounded')).toBe(true);
 
-    const pages = body.pagesFetched.length as number;
-    expect(deps.modelCalls).toHaveLength(pages);
+    expect(body.pagesFetched.length).toBeGreaterThan(1);
+    expect(deps.modelCalls).toHaveLength(1);
     const bucket = await dailyBucket();
     // Settled usage stays counted in the daily bucket; unused reservation is released.
-    expect(Number(bucket?.reserved_tokens)).toBe(123 * pages);
-    expect(Number(bucket?.settled_tokens)).toBe(123 * pages);
+    expect(Number(bucket?.reserved_tokens)).toBe(123);
+    expect(Number(bucket?.settled_tokens)).toBe(123);
     const runs = await db.query(`SELECT 1 FROM inference_session_runs WHERE run_id = 'research-run-1'`);
     expect(runs.rowCount).toBe(1);
+  });
+
+  it('defaults allow 24 model calls per run and 3 concurrent calls per session', () => {
+    const env = { ...process.env };
+    delete env.INFERENCE_MAX_CALLS_PER_RUN;
+    delete env.INFERENCE_MAX_CONCURRENT_PER_SESSION;
+    const defaults = loadConfig(env);
+    expect(defaults.inferenceMaxCallsPerRun).toBe(24);
+    expect(defaults.inferenceMaxConcurrentPerSession).toBe(3);
+  });
+
+  it('serves three concurrent research stops in one session without a quota decline', async () => {
+    const deps = makeFetch({ modelDelayMs: 120 });
+    const app = await serverWith(baseConfig, deps);
+    const token = await mintToken(app);
+
+    const responses = await Promise.all(
+      ['stop-a', 'stop-b', 'stop-c'].map((runId) => research(app, token, runId)),
+    );
+    for (const response of responses) {
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.extractionMode).toBe('gemini_grounded');
+      expect(body.warnings.join(' ')).not.toMatch(/concurrency|limit|declined|unavailable/i);
+    }
+    expect(deps.modelCalls).toHaveLength(3);
+  });
+
+  it('waits out a transient session-concurrency decline instead of falling back', async () => {
+    const deps = makeFetch({ modelDelayMs: 200 });
+    const app = await serverWith(
+      { ...baseConfig, inferenceMaxConcurrentPerSession: 1 },
+      deps,
+    );
+    const token = await mintToken(app);
+
+    const responses = await Promise.all([research(app, token, 'run-1'), research(app, token, 'run-2')]);
+    for (const response of responses) {
+      expect(response.statusCode).toBe(200);
+      expect(response.json().extractionMode).toBe('gemini_grounded');
+    }
+    expect(deps.modelCalls).toHaveLength(2);
+    const inflight = await db.query<{ reserved_tokens: string }>(
+      `SELECT reserved_tokens FROM inference_budgets WHERE bucket_id LIKE 'session:%:inflight'`,
+    );
+    expect(inflight.rows.every((row) => Number(row.reserved_tokens) === 0)).toBe(true);
   });
 
   it('never calls the model without a funded session (keyword matching only)', async () => {
@@ -200,17 +254,18 @@ describe('POST /api/v1/research/venue-facts shared inference quota (real Postgre
   });
 
   it('enforces the per-run call cap and degrades honestly after it', async () => {
-    const deps = makeFetch({ links: ['/accessibility/', '/wheelchair-access/', '/access/'] });
-    const app = await serverWith({ ...baseConfig, inferenceMaxCallsPerRun: 2 }, deps);
+    const deps = makeFetch();
+    const app = await serverWith({ ...baseConfig, inferenceMaxCallsPerRun: 1 }, deps);
     const token = await mintToken(app);
 
-    const response = await research(app, token);
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body.pagesFetched.length).toBeGreaterThan(2);
-    expect(deps.modelCalls).toHaveLength(2);
+    const first = await research(app, token, 'capped-run');
+    expect(first.json().extractionMode).toBe('gemini_grounded');
+    const second = await research(app, token, 'capped-run');
+    expect(second.statusCode).toBe(200);
+    const body = second.json();
+    expect(deps.modelCalls).toHaveLength(1);
     expect(body.warnings.join(' ')).toMatch(/call limit/i);
-    expect(['mixed', 'gemini_grounded', 'heuristic_fallback']).toContain(body.extractionMode);
+    expect(body.extractionMode).toBe('heuristic_fallback');
   });
 
   it('enforces the global daily token limit before any model spend', async () => {

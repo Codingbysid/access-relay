@@ -110,7 +110,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const publicOriginsBootstrap = parseBool('PUBLIC_ORIGINS_BOOTSTRAP', false, env);
-  const llmAllowedModels = optional('LLM_ALLOWED_MODELS', 'gemini-2.5-flash', env)
+  const llmAllowedModels = optional('LLM_ALLOWED_MODELS', 'gemini-3.8-flash', env)
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
@@ -152,11 +152,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     aiGlobalDailyTokenLimit: optionalInt('AI_GLOBAL_DAILY_TOKEN_LIMIT', 250_000, env),
     sessionSigningSecret: optional('SESSION_SIGNING_SECRET', '', env),
     inferenceMaxRunsPerSession: optionalInt('INFERENCE_MAX_RUNS_PER_SESSION', 3, env),
-    inferenceMaxConcurrentPerSession: optionalInt('INFERENCE_MAX_CONCURRENT_PER_SESSION', 2, env),
+    inferenceMaxConcurrentPerSession: optionalInt('INFERENCE_MAX_CONCURRENT_PER_SESSION', 3, env),
     inferenceMaxRequestBytes: optionalInt('INFERENCE_MAX_REQUEST_BYTES', 64 * 1024, env),
     inferenceMaxOutputTokens: optionalInt('INFERENCE_MAX_OUTPUT_TOKENS', 2048, env),
     inferenceDefaultReserveTokens: optionalInt('INFERENCE_DEFAULT_RESERVE_TOKENS', 4_000, env),
-    inferenceMaxCallsPerRun: optionalInt('INFERENCE_MAX_CALLS_PER_RUN', 12, env),
+    inferenceMaxCallsPerRun: optionalInt('INFERENCE_MAX_CALLS_PER_RUN', 24, env),
     inferenceMaxTokensPerRun: optionalInt('INFERENCE_MAX_TOKENS_PER_RUN', 12_000, env),
     demoSessionRateLimitMax: optionalInt('DEMO_SESSION_RATE_LIMIT_MAX', 10, env),
     demoSessionRateLimitWindowMs: optionalInt('DEMO_SESSION_RATE_LIMIT_WINDOW_MS', 60_000, env),

@@ -115,4 +115,49 @@ describe.skipIf(!built)('patch 0004 on the built runtime', () => {
     });
     expect(unsafe.runIdHeader()).toEqual({});
   });
+
+  it('sends temperature and max_tokens for routing turns to the funded gateway only', async () => {
+    const { LlmClient } = await import(/* @vite-ignore */ resolve(runtimeDir, 'llm.js'));
+    const bodies: Array<Record<string, unknown>> = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response('refused', { status: 500 });
+    }) as typeof fetch;
+    try {
+      const funded = new LlmClient({
+        baseUrl: 'https://api.example/api/v1/inference/v1',
+        publisherFunded: true,
+        fundedSessionFetcher: async () => 'tok',
+      });
+      await funded
+        .chat({
+          model: 'gemini-3.8-flash',
+          messages: [{ role: 'user', content: 'x' }],
+          tools: [],
+          llmOptions: { temperature: 0, max_tokens: 1024, reasoning_effort: 'low' },
+        })
+        .catch(() => undefined);
+      const byok = new LlmClient({
+        baseUrl: 'https://openrouter.ai/api/v1',
+        publisherFunded: false,
+        apiKey: 'k',
+      });
+      await byok
+        .chat({
+          model: 'openai/gpt-4o-mini',
+          messages: [{ role: 'user', content: 'x' }],
+          tools: [],
+          llmOptions: { temperature: 0, max_tokens: 1024, reasoning_effort: 'low' },
+        })
+        .catch(() => undefined);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ temperature: 0, max_tokens: 1024, reasoning_effort: 'low' });
+    expect(bodies[1]).not.toHaveProperty('temperature');
+    expect(bodies[1]).not.toHaveProperty('max_tokens');
+    expect(bodies[1]).not.toHaveProperty('reasoning_effort');
+  });
 });

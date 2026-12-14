@@ -81,6 +81,12 @@ export type GraphTurnInput = {
   researchHeaders?: Record<string, string> | null;
   loadRuntime?: () => Promise<GraphRuntime>;
   originUrl?: string;
+  /**
+   * Stop the graph as soon as every required raw capture has succeeded (default true).
+   * The captured action output is the evidence; the remaining model wrap-up calls only
+   * paraphrase it, so they are cancelled instead of costing seconds and quota.
+   */
+  stopWhenCaptured?: boolean;
 };
 
 export type GraphTurnResult =
@@ -91,6 +97,8 @@ export type GraphTurnResult =
       finalText: string;
       /** Set when the graph errored after the required raw evidence was already captured. */
       warning?: string;
+      /** True when the remaining wrap-up model calls were cancelled after the evidence was captured. */
+      stoppedAfterCapture?: boolean;
     }
   | {
       ok: false;
@@ -143,6 +151,7 @@ export async function runGraphTurn(input: GraphTurnInput): Promise<GraphTurnResu
     else input.signal.addEventListener('abort', onOuterAbort, { once: true });
   }
 
+  let stoppedAfterCapture = false;
   const requiredCaptured = () =>
     input.rules.length > 0 &&
     input.rules.every((rule) =>
@@ -150,7 +159,7 @@ export async function runGraphTurn(input: GraphTurnInput): Promise<GraphTurnResu
     );
 
   const finish = (error: string | null, aborted: boolean): GraphTurnResult => {
-    const trace = buildExecutionTrace({
+    const built = buildExecutionTrace({
       runId: input.runId,
       scope: input.scope,
       path: 'agent-graph',
@@ -160,7 +169,32 @@ export async function runGraphTurn(input: GraphTurnInput): Promise<GraphTurnResu
       busEvents: engine?.trace.events ?? [],
       captures,
     });
+    const stoppedEarly = stoppedAfterCapture && (error === null || aborted) && requiredCaptured();
+    const trace: AgentExecutionTrace = stoppedEarly
+      ? {
+          ...built,
+          entries: [
+            // Spans still open when the wrap-up was cancelled are shown as cancelled, not running.
+            ...built.entries.map((entry) =>
+              entry.status === 'running' ? { ...entry, status: 'cancelled' as const } : entry,
+            ),
+            {
+              id: 'stopped-after-capture',
+              kind: 'info',
+              label: 'Stopped after raw evidence was captured',
+              depth: 1,
+              status: 'ok',
+              detail: {
+                note: 'The remaining model wrap-up calls only paraphrase the captured output, so they were cancelled.',
+              },
+            },
+          ],
+        }
+      : built;
     input.signal?.removeEventListener('abort', onOuterAbort);
+    if (stoppedEarly) {
+      return { ok: true, trace, captures, finalText: '', stoppedAfterCapture: true };
+    }
     if (error === null) {
       return { ok: true, trace, captures, finalText: '' };
     }
@@ -202,7 +236,15 @@ export async function runGraphTurn(input: GraphTurnInput): Promise<GraphTurnResu
       throw new Error(`Loaded ${engine.top?.network.name ?? 'nothing'} instead of ${input.expectNetwork}.`);
     }
 
-    installCaptureHooks(engine, input, captures);
+    const onRequiredCaptured = () => {
+      if (input.stopWhenCaptured === false || stoppedAfterCapture || !requiredCaptured()) return;
+      stoppedAfterCapture = true;
+      // Let the action hand its summary back first, then cancel the wrap-up model calls.
+      setTimeout(() => {
+        runtimeSignal.abort(new DOMException('Required evidence captured.', 'AbortError'));
+      }, 0);
+    };
+    installCaptureHooks(engine, input, captures, onRequiredCaptured);
 
     const turn = engine.runTurn(input.message, {
       signal: runtimeSignal.signal,
@@ -254,7 +296,12 @@ function normalizeOrigin(value: string): string {
   }
 }
 
-function installCaptureHooks(engine: GraphEngine, input: GraphTurnInput, captures: RawEvidenceCapture[]): void {
+function installCaptureHooks(
+  engine: GraphEngine,
+  input: GraphTurnInput,
+  captures: RawEvidenceCapture[],
+  onCaptured: () => void,
+): void {
   const rules = new Map(input.rules.map((rule) => [rule.action, rule] as const));
 
   const wrap = (base: string, name: string, execute: ActionExecute): ActionExecute => {
@@ -299,6 +346,7 @@ function installCaptureHooks(engine: GraphEngine, input: GraphTurnInput, capture
       }
       const modelSummary = rule.summarize(payload);
       record({ status: 'succeeded', payload, modelSummary });
+      onCaptured();
       return modelSummary;
     };
   };

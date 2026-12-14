@@ -7,6 +7,19 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Local demo origins such as plan.localtest.me are not browser "secure contexts", so
+      // crypto.randomUUID is missing there and the agent runtime's action calls would fail.
+      if (!globalThis.crypto) globalThis.crypto = {};
+      if (typeof globalThis.crypto.randomUUID !== 'function') {
+        globalThis.crypto.randomUUID = function randomUUID() {
+          return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+            var r = (Math.random() * 16) | 0;
+            return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+          });
+        };
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

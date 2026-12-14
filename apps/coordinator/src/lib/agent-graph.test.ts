@@ -189,6 +189,54 @@ describe('runGraphTurn', () => {
     expect(latestCapture(result.captures, 'research_public_venue')).toBeDefined();
   });
 
+  it('cancels the wrap-up model calls once the required evidence is captured', async () => {
+    let wrapUpStarted = false;
+    let wrapUpAborted = false;
+    const engine = new FakeEngine(async (self, options) => {
+      await self.callAction('research_public_venue', {});
+      // The model would now start its wrap-up call; the browser cancels it.
+      wrapUpStarted = true;
+      await new Promise((_, reject) => {
+        options.signal?.addEventListener('abort', () => {
+          wrapUpAborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+      return { text: 'done' };
+    }, async () => RESEARCH_PAYLOAD);
+    const result = await runGraphTurn(baseInput(engine));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.stoppedAfterCapture).toBe(true);
+    expect(wrapUpStarted).toBe(true);
+    expect(wrapUpAborted).toBe(true);
+    expect(result.warning).toBeUndefined();
+    expect(latestCapture(result.captures, 'research_public_venue')?.payload).toEqual(RESEARCH_PAYLOAD);
+    expect(result.trace.entries.some((entry) => entry.label === 'Stopped after raw evidence was captured')).toBe(true);
+    expect(result.trace.entries.some((entry) => entry.status === 'running')).toBe(false);
+  });
+
+  it('lets the graph run to its natural end when stopWhenCaptured is false', async () => {
+    const engine = new FakeEngine(async (self, options) => {
+      await self.callAction('research_public_venue', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(options.signal?.aborted).toBe(false);
+      return { text: 'done' };
+    }, async () => RESEARCH_PAYLOAD);
+    const result = await runGraphTurn(baseInput(engine, { stopWhenCaptured: false }));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.stoppedAfterCapture).toBeUndefined();
+  });
+
+  it('asks routing turns for temperature 0 and a small output cap', () => {
+    for (const limits of [RESEARCH_GRAPH_LIMITS, PEER_GRAPH_LIMITS]) {
+      expect(limits.temperature).toBe(0);
+      expect(limits.maxOutputTokens).toBeLessThanOrEqual(1024);
+      expect(limits.maxOutputTokens).toBeGreaterThanOrEqual(512);
+      expect(limits.reasoningEffort).toBe('low');
+    }
+  });
+
   it('does not treat a failed action as evidence', async () => {
     const engine = new FakeEngine(async (self) => {
       await self.callAction('research_public_venue', {});

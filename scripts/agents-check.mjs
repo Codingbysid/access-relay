@@ -60,7 +60,9 @@ const coordinatorRunner = await readFile(join(root, 'sites/coordinator/runtime/r
 if (
   !coordinatorEngine.includes('AccessRelay patch 0004') ||
   !coordinatorRunner.includes('export function consumeModelBudget(') ||
-  !coordinatorLlm.includes('runIdHeader()')
+  !coordinatorLlm.includes('runIdHeader()') ||
+  !coordinatorLlm.includes('llmOptions') ||
+  !coordinatorRunner.includes('llmOptions: ctx.composition?.llmOptions')
 ) {
   console.error('Patch 0004 (bounded, abortable graph turns) missing from sites/coordinator/runtime.');
   console.error('Run `pnpm agents:build` first.');

@@ -29,6 +29,12 @@ export type GraphLimits = {
   maxRemoteCalls: number;
   maxModelCalls: number;
   deadlineMs: number;
+  /** Sampling temperature for routing turns (funded gateway only). */
+  temperature?: number;
+  /** Output token cap per routing turn (funded gateway only); tool calls are short. */
+  maxOutputTokens?: number;
+  /** Thinking budget for routing turns (funded gateway only). Routing needs no deep reasoning. */
+  reasoningEffort?: 'low';
 };
 
 /** Research graph: front agent (+ optional specialist) and one website tool call. */
@@ -37,6 +43,10 @@ export const RESEARCH_GRAPH_LIMITS: GraphLimits = {
   maxRemoteCalls: 0,
   maxModelCalls: 4,
   deadlineMs: 45_000,
+  temperature: 0,
+  // Thinking tokens count toward the cap, so leave room for them even at low effort.
+  maxOutputTokens: 1024,
+  reasoningEffort: 'low',
 };
 
 /** Peer graph: front -> researcher -> peer front -> peer reader -> bridge action. */
@@ -45,6 +55,10 @@ export const PEER_GRAPH_LIMITS: GraphLimits = {
   maxRemoteCalls: 1,
   maxModelCalls: 10,
   deadlineMs: 60_000,
+  temperature: 0,
+  // Thinking tokens count toward the cap, so leave room for them even at low effort.
+  maxOutputTokens: 1024,
+  reasoningEffort: 'low',
 };
 
 export type TraceStatus = 'running' | 'ok' | 'error' | 'cancelled';

@@ -506,6 +506,25 @@ async function applyBoundedGraphTurnPatch({ llmPath, enginePath, runnerPath }) {
     '        ...(await this.authorizationHeader()),\n        ...this.runIdHeader(),\n      };',
     'llm headers',
   );
+  llm = replaceOnce(
+    llm,
+    '  async chat({ model, messages, tools, origin, parentSpan, onContentDelta, signal }) {',
+    '  async chat({ model, messages, tools, origin, parentSpan, onContentDelta, signal, llmOptions }) {',
+    'llm chat signature',
+  );
+  llm = replaceOnce(
+    llm,
+    '    if (tools && tools.length) {\n      body.tools = tools;',
+    `    // AccessRelay patch 0004: short, deterministic routing turns on the funded gateway only.
+    if (this.publisherFunded && llmOptions) {
+      if (Number.isFinite(llmOptions.temperature)) body.temperature = llmOptions.temperature;
+      if (Number.isFinite(llmOptions.max_tokens)) body.max_tokens = llmOptions.max_tokens;
+      if (typeof llmOptions.reasoning_effort === "string" && llmOptions.reasoning_effort) body.reasoning_effort = llmOptions.reasoning_effort;
+    }
+    if (tools && tools.length) {
+      body.tools = tools;`,
+    'llm body options',
+  );
   await writeFile(llmPath, llm);
 
   let runner = await readFile(runnerPath, 'utf8');
@@ -565,7 +584,7 @@ export function consumeAgentBudget(composition, now = Date.now()) {`,
         throw new Error(\`Model call blocked: \${modelBudgetReason}.\`);
       }
       const attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
-        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal: mergeAbortSignals(signal, ctx.composition?.signal) }));`,
+        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal: mergeAbortSignals(signal, ctx.composition?.signal), llmOptions: ctx.composition?.llmOptions }));`,
     'runner model call',
   );
   await writeFile(runnerPath, runner);
@@ -601,6 +620,11 @@ export function consumeAgentBudget(composition, now = Date.now()) {`,
           modelCalls: 0,
           maxModelCalls: Number.isFinite(limits?.maxModelCalls) ? limits.maxModelCalls : Infinity,
           signal: signal || null,
+          llmOptions: {
+            ...(Number.isFinite(limits?.temperature) ? { temperature: limits.temperature } : {}),
+            ...(Number.isFinite(limits?.maxOutputTokens) ? { max_tokens: limits.maxOutputTokens } : {}),
+            ...(typeof limits?.reasoningEffort === "string" && limits.reasoningEffort ? { reasoning_effort: limits.reasoningEffort } : {}),
+          },
           deadline: Date.now() + (Number.isFinite(limits?.deadlineMs) ? limits.deadlineMs : 90_000),`,
     'engine composition',
   );
@@ -653,11 +677,12 @@ export function registerActions(actions) {
   actions.register({
     name: 'research_public_venue',
     description:
-      'Reads published accessibility text from an official public website. Accepts only placeId, venueName, officialWebsiteUrl, and visitDate. Never accepts private requirements.',
+      'Reads published accessibility text from an official public website and returns a short summary. Call this FIRST and ONCE for any official-website request. Accepts only placeId, venueName, officialWebsiteUrl, and visitDate. Never accepts private requirements.',
     effect: 'read',
     availability: 'local-only',
     callerOrigins: ['*'],
-    timeoutMs: 20000,
+    // Server work is bounded (about 26 seconds worst case); this must not cut it off first.
+    timeoutMs: 30000,
     inputSchema: {
       type: 'object',
       additionalProperties: false,

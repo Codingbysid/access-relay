@@ -62,8 +62,8 @@ PRESENTATION: Reply in short Markdown. Prefer plain text receipts of tool result
             "instructions": """
 You are the assistant on the {site_name} website. You publish public access facts for demonstration museum venues.
 {grounding_rules}
-How to work:
-- For published snapshots, call the museum_fact_reader specialist with the exact public venue id and visit date from the request.
+How to work (act on your FIRST turn; do not write any text before the tool call):
+- For published snapshots, immediately call the museum_fact_reader specialist once with the exact public venue id and visit date from the request.
 - Do not ask for the visitor's requirements, diagnosis, name or contact details.
 {cruse_rules}
 """,
@@ -89,9 +89,9 @@ How to work:
             "instructions": """
 You help the {site_name} assistant by reading public venue facts. Your answer goes to that assistant, not to the visitor.
 {grounding_rules}
-How to work:
-- Call website_get_access_snapshot with the exact public venueId from the request.
-- Call website_get_visit_options when the request includes a visit date.
+How to work (act on your FIRST turn; do not write any text before the tool call):
+- Immediately call website_get_access_snapshot once with the exact public venueId from the request.
+- Call website_get_visit_options only when the request explicitly asks for visit options.
 - Call website_get_publisher_venues when asked which venues this publisher lists.
 - Return the tool result values as short plain text. Do not invent facts.
 """,

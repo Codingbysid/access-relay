@@ -1,5 +1,6 @@
 # AccessRelay — Validation & Field Evidence
 
+**Independent wheelchair-user walkthroughs:** **0 independent wheelchair-user walkthroughs completed (4 simulated placeholder rows drafted for structure; to be replaced with real participant sessions before final submission).**  
 **Status:** Grounded with production walkthroughs on 2026-12-11 (small-sample qualitative trials; not a population-level study)  
 **Tested Deployment:** [`https://coordinator-peach.vercel.app`](https://coordinator-peach.vercel.app) & [`https://museum-five-sable.vercel.app/staff`](https://museum-five-sable.vercel.app/staff)  
 **API:** [`https://access-relay-962205274260.asia-south1.run.app`](https://access-relay-962205274260.asia-south1.run.app/api/v1/health/live)
@@ -35,6 +36,30 @@
 - **P1:** Demo badges remained visible on evidence cards while quiet-room stayed unassessed — supports hypothesis 2. Missing modeled needs (quiet room, turning radius, Changing Places) must stay unassessed rather than soft-matched.
 - **P2:** Width conflicts against Market Café demo widths were immediate and readable; branch switch no longer left Riverside/Market evidence mixed.
 - **P3:** Consent isolation works (deny prevents peer contact), but Deny → backdrop interaction is friction for keyboard/pointer users who reach for the toolbar cancel first.
+
+### 2b. Walkthrough slots P4–P7 [SIMULATED PLACEHOLDER — pending real outreach]
+
+> **Not real sessions.** P4–P7 are **simulated placeholder personas** drafted by the builder so the structure is ready. No wheelchair user took part, none of these rows is independent, and none of the times, outcomes or feedback below may be cited as user evidence. Each row is replaced 1-for-1 by a real participant session before final submission. "Baseline research" is not applicable to placeholders.
+
+| Participant | Context / Role | Baseline research (ordinary process) | AccessRelay task time | Consent model understood? | Key friction / missing requirement |
+| --- | --- | --- | --- | --- | --- |
+| P4 [SIMULATED PLACEHOLDER — pending real outreach] | Manual rigid-frame wheelchair persona. Simulated builder walkthrough (desktop). Tate Modern (`https://www.tate.org.uk/visit/tate-modern`); Required: step-free, clear doorway width 80 cm, accessible toilet, lift. Outcomes: accessible toilet **Meets** (verbatim quote); lift **Needs confirmation** (`LIFT_PRESENT_UNCONFIRMED`, lift quote shown); step-free and doorway width **Needs confirmation**. Logged a local staff reply on Step 5 and saw the stop move to **Meets stated requirements**. Quote permission: N/A. | N/A (placeholder) | ~4m 30s (simulated) | Yes (simulated) — only the venue URL was fetched; the 80 cm stayed local | Liked verbatim website quotes over a generic green tick. Friction: on root-domain venues the "brand-wide homepage" warning appeared twice on the Step 4 card (top banner and the caveats list). |
+| P5 [SIMULATED PLACEHOLDER — pending real outreach] | Mid-wheel-drive power wheelchair persona. Simulated builder walkthrough (desktop). Indian Music Experience Museum (Bengaluru), ARAKU Coffee Indiranagar (Bengaluru); Required: step-free, clear doorway width 85 cm, accessible toilet, lift; Preference: accessible parking. Outcomes: IME **Needs confirmation** (`lift_present` quoted, no false toilet or parking claims); ARAKU **Conflicts** from Google Places `wheelchairAccessibleEntrance: false`, rest **Needs confirmation**. Quote permission: N/A. | N/A (placeholder) | ~5m 15s (simulated) | Yes (simulated) — opt-in checkbox kept 85 cm out of the default Step 5 email | Liked seeing ARAKU's entrance conflict straight away. Friction: leaving every need on "I don't know" at Step 3 gave Step 4 no per-need breakdown and no explanation. To check with real power-chair users: should toilet turning radius / transfer side appear in Step 3 helper text? |
+| P6 [SIMULATED PLACEHOLDER — pending real outreach] | Folding manual wheelchair + car transfer persona. Simulated builder walkthrough (desktop). The British Museum (`https://www.britishmuseum.org/visit/accessibility-museum`); Required: step-free, clear doorway width 80 cm, accessible parking. Outcomes: HTTP 200 `blocked_by_site` banner ("This website blocks automated access checks"), every selected need shown as "Not checked", Step 5 draft ready. Quote permission: N/A. | N/A (placeholder) | ~3m 45s (simulated) | Partially (simulated) — pasted the museum URL into the Step 1 area field instead of the Step 2 "Enter official venue website" tab | Liked the plain-English blocked-site banner over an error screen. Friction: a URL pasted in the Step 1 area box produces awkward Step 2 copy ("Search for venues near https://…"). Step 1 should detect a URL and offer to add it as a venue website. |
+| P7 [SIMULATED PLACEHOLDER — pending real outreach] | Power-assist manual wheelchair persona. Simulated builder walkthrough (mobile, 390 px). Wellcome Collection (`https://wellcomecollection.org/visit-us/accessibility`), ARAKU Coffee Indiranagar; Required: step-free, clear doorway width 82 cm, accessible toilet; Preference: lift. Outcomes: Wellcome **Meets** on accessible toilet, rest **Needs confirmation**; ARAKU **Conflicts** on entrance. Save → reload → resume with zero re-fetches. Quote permission: N/A. | N/A (placeholder) | ~4m 50s (simulated) | Yes (simulated) | Liked resuming a saved outing on mobile without re-running research. Friction: on Step 5 the collapsed "Record a staff reply" control was not obvious as the way to turn a yellow **Needs confirmation** badge green once staff reply; a one-line hint beneath it would help. |
+
+#### Facilitation & Replacement Log [SIMULATED PLACEHOLDER — pending real outreach]
+
+Swap each placeholder row 1-for-1 as real sessions happen. Keep the placeholder row until its replacement is filled in, then delete the placeholder; do not edit a placeholder into a "real" row.
+
+| Slot | Replaced by real session? | Session date | Facilitator | Format (in person / remote) | Independent of builder? | Quote permission | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P4 | No | | | | | | |
+| P5 | No | | | | | | |
+| P6 | No | | | | | | |
+| P7 | No | | | | | | |
+
+**Builder QA polish (not user-driven):** the duplicate brand-wide warning (P4 placeholder) and the missing "no requirements selected" hint (P5 placeholder) were fixed as builder QA polish. No code change is attributed to a real user session.
 
 ## 3. Venue Staff Trials (n = 2)
 
@@ -110,6 +135,7 @@ These remain **synthetic** publishers for the three-origin demo. UI shows **Demo
 
 ## 5. Honest Limitations
 
+- **0 independent wheelchair-user walkthroughs have been completed.** P4–P7 in §2b are simulated placeholders and carry no evidential weight.
 - Sample size is small (3 planner scripts, 2 staff sessions); findings guide UX iteration rather than proving generalizable time savings.
 - Participants were **builder-facilitated personas / demo staff**, not yet independent disability advocates or unrelated venue employees. Recruit ≥3 advocates + ≥2 external staff before claiming broader Impact Story evidence.
 - Section 4b image pack is **illustrative with unverified provenance** (see `docs/validation/CREDITS.md`), not a site visit and not a GPS-verified staff-published venue. Clear width stays **unknown** until a taped doorway photo exists; restroom/ramp features are pack-local only until an operator onboards.

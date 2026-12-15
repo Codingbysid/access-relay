@@ -109,10 +109,7 @@ export function assessStop(input: {
   if (stop.websiteIsBrandWide) {
     assessment = {
       ...assessment,
-      caveats: [
-        ...assessment.caveats,
-        `The website for ${stop.label} is a brand-wide homepage; findings may describe the organisation rather than this branch.`,
-      ],
+      caveats: [...assessment.caveats, brandWideCaveat(stop.label)],
     };
   }
   if (staleReasons.length > 0) {
@@ -122,6 +119,11 @@ export function assessStop(input: {
     };
   }
   return { assessment, claims: record.claims, fetchStatus: record.fetchStatus ?? 'ok', staleReasons, needsRefresh: staleReasons.length > 0 };
+}
+
+/** Caveat kept in the assessment (and exports); Step 4 shows its own listing warning, so it hides this copy. */
+export function brandWideCaveat(stopLabel: string): string {
+  return `The website for ${stopLabel} is a brand-wide homepage; findings may describe the organisation rather than this branch.`;
 }
 
 export function deriveAssessments(input: {

@@ -109,7 +109,7 @@ Privacy guarantee: structured visitor requirements stay in the tab. Deterministi
 Latest local run (2026-12-14, branch `main`):
 
 - `pnpm typecheck`: 7 packages/apps pass (`tsc --noEmit`)
-- `pnpm test`: **341** Vitest unit tests pass across **35** files
+- `pnpm test`: **342** Vitest unit tests pass across **35** files
 - `pnpm test:integration`: **37** PostgreSQL integration tests pass across **4** files (local PostgreSQL)
 - `CI=1 pnpm test:e2e`: **20** Chromium Playwright E2E tests pass across 4 spec files. E2E uses **stubbed network fixtures**: these run the built planner against **stubbed** network responses (Places, research API, funded session and model gateway), so they prove browser behaviour and the runtime wiring, **not** live production services.
 - `pnpm agents:check`: 11 vendored upstream checksums matched; 4 runtime patches recorded

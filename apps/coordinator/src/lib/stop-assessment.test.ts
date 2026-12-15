@@ -5,6 +5,7 @@ import { mergePlacesClaims } from './places-evidence.js';
 import { buildEvidenceRecord } from './research-api.js';
 import {
   assessStop,
+  brandWideCaveat,
   deriveAssessments,
   researchedForStop,
   staleReasonsFor,
@@ -298,6 +299,21 @@ describe('derived per-stop assessments', () => {
 
     it('treats an absent or ok fetchStatus as ok', () => {
       expect(assessStop({ stop, result: result(), needs: [stepNeed('required')], visit, evaluationTime: NOW }).fetchStatus).toBe('ok');
+    });
+  });
+
+  describe('brand-wide homepage caveat', () => {
+    it('adds the caveat exactly once so exports keep it and Step 4 can hide its duplicate', () => {
+      const view = assessStop({
+        stop: { ...stop, websiteIsBrandWide: true },
+        result: result(),
+        needs: [stepNeed('required')],
+        visit,
+        evaluationTime: NOW,
+      });
+      expect(view.assessment.caveats.filter((c) => c === brandWideCaveat('Museum'))).toHaveLength(1);
+      const plain = assessStop({ stop, result: result(), needs: [stepNeed('required')], visit, evaluationTime: NOW });
+      expect(plain.assessment.caveats).not.toContain(brandWideCaveat('Museum'));
     });
   });
 });

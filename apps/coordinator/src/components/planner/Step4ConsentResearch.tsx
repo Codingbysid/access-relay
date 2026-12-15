@@ -10,6 +10,7 @@ import { needLabel, reasonPlainEnglish, STAFF_REPLY_BADGE } from '../../lib/need
 import { repliesForStop } from '../../lib/staff-replies.js';
 import { StaffReplyControl } from './StaffReplyControl.js';
 import {
+  brandWideCaveat,
   researchedForStop,
   type ResearchedFor,
   type StopAssessmentView,
@@ -357,6 +358,9 @@ export function Step4ConsentResearch({
                   );
                 const listingWarnings = listingWarningsForStop(stop);
                 const view = assessments[stop.id];
+                const visibleCaveats = (view?.assessment.caveats ?? []).filter(
+                  (c) => !(stop.websiteIsBrandWide && c === brandWideCaveat(stop.label)),
+                );
 
                 return (
                   <li key={stop.id} className="research-stop-item">
@@ -500,6 +504,12 @@ export function Step4ConsentResearch({
                           ) : null}
                         </div>
 
+                        {needs.every((n) => n.level === 'unknown') ? (
+                          <p className="stop-sub" role="note" data-testid="no-needs-selected-hint">
+                            No specific access requirements were selected in Step 3 &mdash; go back to
+                            Step 3 to check individual needs.
+                          </p>
+                        ) : null}
                         <ul className="need-breakdown" aria-label={`Per-need findings for ${stop.label}`}>
                           {needs
                             .filter((n) => n.level !== 'unknown')
@@ -567,9 +577,9 @@ export function Step4ConsentResearch({
                             })}
                         </ul>
 
-                        {view.assessment.caveats.length > 0 ? (
+                        {visibleCaveats.length > 0 ? (
                           <ul className="caveats-list">
-                            {view.assessment.caveats.map((c, ci) => (
+                            {visibleCaveats.map((c, ci) => (
                               <li key={ci} className="caveat-item">
                                 {c}
                               </li>

@@ -1,0 +1,16 @@
+@media (max-width: 900px) {
+  .planner-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    position: static;
+  }
+
+  .top-bar__inner,
+  .action-bar__inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+

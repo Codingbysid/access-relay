@@ -1,0 +1,178 @@
+/* Email drafts (Step 5) */
+.draft-not-sent-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--status-unknown-bg);
+  border: 1px solid var(--status-unknown-border);
+  font-size: 0.86rem;
+  color: var(--status-unknown-text);
+}
+
+.email-draft-card {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.email-draft-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.email-draft-header > div {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.draft-not-sent-pill {
+  display: inline-flex;
+  padding: 0.22rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: var(--status-unknown-bg);
+  border: 1px solid var(--status-unknown-border);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--status-unknown-text);
+  white-space: nowrap;
+}
+
+.email-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.research-success-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--status-meets-border);
+  border-radius: var(--radius-lg);
+  background: var(--status-meets-bg);
+}
+
+/* Export / save (Step 6) */
+.export-summary {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.export-stop-list {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.export-stop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--bg-subtle);
+}
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.saved-outings {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.saved-outings__heading {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.saved-outings-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.saved-outing-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.saved-outing-item:first-of-type {
+  border-top: none;
+}
+
+.saved-outing-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+@media (max-width: 600px) {
+  .planner-step-label {
+    display: none;
+  }
+
+  .step-panel__headline {
+    font-size: 1.5rem;
+  }
+
+  .need-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .need-level-group {
+    width: 100%;
+  }
+
+  .need-level-option {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .area-input-row {
+    flex-direction: column;
+  }
+
+  .btn-geo {
+    width: 100%;
+  }
+}
+
+.search-result-item .btn-sm {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sidebar-lede a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.added-stop-actions button,
+.add-mode-tab {
+  min-height: 44px;
+  min-width: 44px;
+}
+

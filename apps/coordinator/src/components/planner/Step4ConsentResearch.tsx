@@ -1,23 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import type { EvidenceClaim, StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
-import { hoursForVisitDay, visitOutsidePublishedHours } from '../../lib/opening-hours.js';
+import { useRef, useState } from 'react';
+import type { StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
 import { mergePlacesClaims } from '../../lib/places-evidence.js';
 import { buildEvidenceRecord, type ResearchApiResult } from '../../lib/research-api.js';
 import { researchThroughPlanner, type ResearchPath } from '../../lib/planner-runtime.js';
-import { labelForStoredPath, summarizeTraces, type AgentExecutionTrace } from '../../lib/agent-trace.js';
+import { summarizeTraces, type AgentExecutionTrace } from '../../lib/agent-trace.js';
 import { AgentTracePanel } from '../AgentTracePanel.js';
-import { needLabel, reasonPlainEnglish, STAFF_REPLY_BADGE } from '../../lib/need-labels.js';
-import { repliesForStop } from '../../lib/staff-replies.js';
-import { StaffReplyControl } from './StaffReplyControl.js';
 import {
-  brandWideCaveat,
   researchedForStop,
   type ResearchedFor,
   type StopAssessmentView,
 } from '../../lib/stop-assessment.js';
-import { listingWarningsForStop } from '../../lib/places-evidence.js';
 import type { PlannerNeed, PlannerStop, StopVisit } from '../../types.js';
-import { StatusBadge } from '../StatusBadge.js';
+import { ConsentGatePanel } from './ConsentGatePanel.js';
+import { StopAssessmentCard } from './StopAssessmentCard.js';
+
+export { extractionBadgeLabel } from './ResearchProgressBanner.js';
 
 type Props = {
   stops: PlannerStop[];
@@ -81,70 +78,6 @@ async function mapPool<T>(items: T[], limit: number, fn: (item: T) => Promise<vo
     }
   });
   await Promise.all(workers);
-}
-
-function ResearchTimer({ startedAt }: { startedAt: string }) {
-  const [seconds, setSeconds] = useState(() =>
-    Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000)),
-  );
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setSeconds(Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000)));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [startedAt]);
-  const stage =
-    seconds < 4 ? 'Fetching official website…' : 'Checking published access facts…';
-  return (
-    <div className="research-loading" role="status" aria-live="polite">
-      <span className="status-dot status-dot--busy" aria-hidden="true" />
-      <span>
-        {stage} ({seconds}s)
-      </span>
-    </div>
-  );
-}
-
-function sourceBadge(claim: EvidenceClaim | undefined): string {
-  if (!claim) return '';
-  if (claim.sourceType === 'staff_reply_logged_by_user') return STAFF_REPLY_BADGE;
-  if (claim.sourceType === 'google_places') return 'Google Places listing';
-  if (claim.extractionMethod === 'gemini_grounded') return 'Official website · AI grounded';
-  if (claim.extractionMethod === 'heuristic_fallback') return 'Official website · Keyword fallback';
-  return 'Official website';
-}
-
-/** `AI grounded` is only shown when verified Gemini claims exist; everything else is labelled honestly. */
-export function extractionBadgeLabel(mode: string): string {
-  switch (mode) {
-    case 'gemini_grounded':
-      return 'AI grounded';
-    case 'mixed':
-      return 'AI grounded + keyword fallback';
-    case 'heuristic_fallback':
-      return 'Keyword fallback';
-    case 'ai_disabled':
-      return 'Keyword matching (AI off)';
-    case 'none':
-      return 'No claims extracted';
-    default:
-      return 'Keyword fallback';
-  }
-}
-
-function fallbackNotice(mode: string): string | null {
-  switch (mode) {
-    case 'heuristic_fallback':
-      return 'AI extraction returned no verified claims, so these results come from strict keyword matching of the venue pages.';
-    case 'mixed':
-      return 'Some findings are AI grounded and some come from strict keyword matching; each finding below says which.';
-    case 'ai_disabled':
-      return 'AI extraction is off, so these results come from strict keyword matching of the venue pages.';
-    case 'none':
-      return 'No accessibility claims could be extracted from the venue pages.';
-    default:
-      return null;
-  }
 }
 
 export function Step4ConsentResearch({
@@ -241,6 +174,16 @@ export function Step4ConsentResearch({
     });
   }
 
+  function denyConsent() {
+    setConsentDenied(true);
+  }
+
+  function approveConsent() {
+    setConsentDenied(false);
+    setConsentGiven(true);
+    void runResearch();
+  }
+
   return (
     <div className="step-panel">
       <div className="step-panel__content">
@@ -264,354 +207,33 @@ export function Step4ConsentResearch({
         </p>
 
         {!consentGiven ? (
-          <div className="consent-panel" aria-labelledby="consent-panel-heading">
-            <h2 id="consent-panel-heading" className="consent-panel__heading">
-              Websites to contact
-            </h2>
-            {stopsWithWebsite.length > 0 ? (
-              <ul className="consent-url-list">
-                {stopsWithWebsite.map((stop) => (
-                  <li key={stop.id} className="consent-url-item">
-                    <strong>{stop.label}</strong>
-                    <br />
-                    <code>{stop.officialWebsiteUrl}</code>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="sidebar-lede">
-                None of your stops have an official website URL. You can still continue and add
-                notes manually.
-              </p>
-            )}
-
-            {stopsWithoutWebsite.length > 0 ? (
-              <p className="sidebar-lede" style={{ marginTop: '0.75rem' }}>
-                <strong>{stopsWithoutWebsite.map((s) => s.label).join(', ')}</strong> will be
-                skipped (no website URL). You can go back to Step 2 to add one.
-              </p>
-            ) : null}
-
-            <div className="consent-payload-preview">
-              <p className="eyebrow" style={{ marginBottom: '0.35rem' }}>
-                What is sent
-              </p>
-              <ul className="consent-payload-list">
-                <li>Official venue website URL</li>
-                <li>Google Place ID (if available)</li>
-                <li>Venue name</li>
-                <li>Visit date (not personal)</li>
-              </ul>
-              <p className="consent-payload-not-sent">
-                <strong>Not sent:</strong> doorway widths, toilet requirements, medical information,
-                or any personal data.
-              </p>
-            </div>
-
-            {stopsWithWebsite.length > 0 ? (
-              <div className="step-panel__actions">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setConsentDenied(true)}
-                >
-                  Do not contact these sites
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => {
-                    setConsentDenied(false);
-                    setConsentGiven(true);
-                    void runResearch();
-                  }}
-                >
-                  Approve &amp; start research
-                </button>
-              </div>
-            ) : null}
-            {consentDenied ? (
-              <p className="sidebar-lede" role="status">
-                No research requests were sent. You can still go back and edit stops.
-              </p>
-            ) : null}
-          </div>
+          <ConsentGatePanel
+            stopsWithWebsite={stopsWithWebsite}
+            stopsWithoutWebsite={stopsWithoutWebsite}
+            consentDenied={consentDenied}
+            onDeny={denyConsent}
+            onApprove={approveConsent}
+          />
         ) : null}
 
         {consentGiven ? (
           <div className="research-results">
             <ol className="research-stop-list" aria-label="Research results">
-              {stops.map((stop, idx) => {
-                const result = researchResults[stop.id];
-                const visit = stopVisits.find((v) => v.stopId === stop.id) ?? stopVisits[idx];
-                const hours = visit
-                  ? hoursForVisitDay(stop.openingHours, visit.date, visit.timeZone)
-                  : null;
-                const hoursConflict =
-                  visit &&
-                  visitOutsidePublishedHours(
-                    stop.openingHours,
-                    visit.date,
-                    visit.startTime,
-                    visit.endTime,
-                    visit.timeZone,
-                  );
-                const listingWarnings = listingWarningsForStop(stop);
-                const view = assessments[stop.id];
-                const visibleCaveats = (view?.assessment.caveats ?? []).filter(
-                  (c) => !(stop.websiteIsBrandWide && c === brandWideCaveat(stop.label)),
-                );
-
-                return (
-                  <li key={stop.id} className="research-stop-item">
-                    <div className="research-stop-header">
-                      <span className="stop-number" aria-hidden="true">
-                        {idx + 1}
-                      </span>
-                      <div>
-                        <span className="stop-name">{stop.label}</span>
-                        {stop.address ? (
-                          <span className="stop-sub">{stop.address}</span>
-                        ) : null}
-                        {hours ? (
-                          <span className="stop-sub">
-                            Hours on your visit day: {hours}
-                            {hoursConflict ? ' — your times fall outside published hours.' : ''}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {stop.websiteIsBrandWide ? (
-                      <p className="listing-warning" role="note">
-                        The website listed for {stop.label} is a brand-wide homepage. Anything found
-                        there may describe the organisation rather than this branch
-                        {stop.address ? ` (${stop.address})` : ''} &mdash; confirm with the branch.
-                      </p>
-                    ) : null}
-                    {listingWarnings.map((warning) => (
-                      <p key={warning} className="listing-warning" role="alert">
-                        {warning}
-                      </p>
-                    ))}
-
-                    {!stop.officialWebsiteUrl ? (
-                      <div className="research-stop-no-url">
-                        <span className="badge badge--unknown">
-                          <span aria-hidden="true" className="badge__icon">!</span>
-                          <span>Not researched yet</span>
-                        </span>
-                        <span className="stop-sub">No official website — skipped</span>
-                      </div>
-                    ) : !result || result.status === 'idle' ? (
-                      <span className="stop-sub">Not researched yet</span>
-                    ) : result.status === 'loading' ? (
-                      <ResearchTimer startedAt={result.startedAt} />
-                    ) : result.status === 'error' ? (
-                      <div className="research-error">
-                        <span className="badge badge--conflicts">
-                          <span aria-hidden="true" className="badge__icon">✕</span>
-                          <span>Research failed</span>
-                        </span>
-                        <p className="inline-error" style={{ margin: '0.5rem 0' }}>
-                          {result.error}
-                        </p>
-                        <button
-                          type="button"
-                          className="btn-secondary btn-sm"
-                          onClick={() => retryStop(stop)}
-                        >
-                          Retry
-                        </button>
-                      </div>
-                    ) : !view ? null : (
-                      <div className="research-success">
-                        {view.needsRefresh ? (
-                          <div className="stale-evidence-banner" role="status">
-                            <p>
-                              <strong>Research may be out of date.</strong>{' '}
-                              {view.staleReasons.join(' ')}
-                            </p>
-                            <button
-                              type="button"
-                              className="btn-secondary btn-sm"
-                              onClick={() => retryStop(stop)}
-                            >
-                              Refresh research for {stop.label}
-                            </button>
-                          </div>
-                        ) : null}
-                        <div className="research-status-row">
-                          <StatusBadge status={view.assessment.status} />
-                          <span className="source-type-badge">
-                            {labelForStoredPath(result.researchPath)}
-                          </span>
-                          <span className="source-type-badge">
-                            {extractionBadgeLabel(result.extractionMode)}
-                          </span>
-                        </div>
-                        {view.fetchStatus === 'blocked_by_site' || view.fetchStatus === 'unreachable' ? (
-                          <div className="research-blocked-notice" role="status">
-                            <p>
-                              <strong>
-                                {view.fetchStatus === 'blocked_by_site'
-                                  ? 'This website blocks automated access checks.'
-                                  : 'This website could not be reached automatically.'}
-                              </strong>{' '}
-                              {stop.officialWebsiteUrl ? (
-                                <>
-                                  Open{' '}
-                                  <a
-                                    href={stop.officialWebsiteUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-action-link"
-                                  >
-                                    the official website
-                                  </a>{' '}
-                                  directly to read their access details, or use <strong>Step 5</strong> to
-                                  email venue staff.
-                                </>
-                              ) : (
-                                <>
-                                  Use <strong>Step 5</strong> to email venue staff directly.
-                                </>
-                              )}
-                            </p>
-                          </div>
-                        ) : fallbackNotice(result.extractionMode) ? (
-                          <p className="caveat-item" role="note">
-                            {fallbackNotice(result.extractionMode)}
-                          </p>
-                        ) : null}
-
-                        <div className="research-sources">
-                          <span className="stop-sub">
-                            Retrieved:{' '}
-                            <time dateTime={result.retrievedAt}>
-                              {new Date(result.retrievedAt).toLocaleString()}
-                            </time>
-                          </span>
-                          {result.record.websiteUri ? (
-                            <a
-                              href={result.record.websiteUri}
-                              target="_blank"
-                              rel="noreferrer noopener"
-                              className="source-link"
-                            >
-                              Official website ↗
-                            </a>
-                          ) : null}
-                        </div>
-
-                        {needs.every((n) => n.level === 'unknown') ? (
-                          <p className="stop-sub" role="note" data-testid="no-needs-selected-hint">
-                            No specific access requirements were selected in Step 3 &mdash; go back to
-                            Step 3 to check individual needs.
-                          </p>
-                        ) : null}
-                        <ul className="need-breakdown" aria-label={`Per-need findings for ${stop.label}`}>
-                          {needs
-                            .filter((n) => n.level !== 'unknown')
-                            .map((need) => {
-                              const check = view.assessment.checks.find(
-                                (c) => c.requirementId === need.id,
-                              );
-                              const claim =
-                                check && check.claimIndices[0] !== undefined
-                                  ? view.claims[check.claimIndices[0]]
-                                  : undefined;
-                              const status = check?.status ?? 'unknown';
-                              const isNote = need.kind === 'unassessed';
-                              const label = isNote
-                                ? 'Noted — not assessed'
-                                : status === 'meets'
-                                  ? 'Meets'
-                                  : status === 'conflicts'
-                                    ? 'Conflicts'
-                                    : 'Needs confirmation';
-                              return (
-                                <li key={need.id} className={`need-breakdown__row need-breakdown__row--${status}`}>
-                                  <div className="need-breakdown__head">
-                                    <span className="need-breakdown__name">{needLabel(need)}</span>
-                                    <span className={`badge badge--${isNote ? 'unknown' : status}`}>
-                                      {label}
-                                    </span>
-                                  </div>
-                                  <p className="need-breakdown__reason">
-                                    {reasonPlainEnglish(check, need, view.claims, view.fetchStatus)}
-                                  </p>
-                                  {claim?.supportingQuote ? (
-                                    <q className="claim-quote">{claim.supportingQuote}</q>
-                                  ) : null}
-                                  <div className="claim-meta">
-                                    {claim ? (
-                                      <span className="source-type-badge source-type-badge--sm">
-                                        {sourceBadge(claim)}
-                                      </span>
-                                    ) : isNote ? (
-                                      <span className="stop-sub">
-                                        Never matched against website text — ask the venue directly
-                                        {need.text?.trim() ? `: “${need.text.trim()}”` : '.'}
-                                      </span>
-                                    ) : (
-                                      <span className="stop-sub">
-                                        {view.fetchStatus === 'ok'
-                                          ? 'Researched — no published info found'
-                                          : 'Not checked — website could not be read'}
-                                      </span>
-                                    )}
-                                    {claim?.sourceUrl && claim.sourceType !== 'staff_reply_logged_by_user' ? (
-                                      <a
-                                        href={claim.sourceUrl}
-                                        target="_blank"
-                                        rel="noreferrer noopener"
-                                        className="source-link"
-                                      >
-                                        Source ↗
-                                      </a>
-                                    ) : null}
-                                  </div>
-                                </li>
-                              );
-                            })}
-                        </ul>
-
-                        {visibleCaveats.length > 0 ? (
-                          <ul className="caveats-list">
-                            {visibleCaveats.map((c, ci) => (
-                              <li key={ci} className="caveat-item">
-                                {c}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-
-                        {onStaffReplyAdd && onStaffReplyRemove ? (
-                          <StaffReplyControl
-                            stopId={stop.id}
-                            stopLabel={stop.label}
-                            replies={repliesForStop(staffReplies, stop.id)}
-                            onAdd={onStaffReplyAdd}
-                            onRemove={onStaffReplyRemove}
-                          />
-                        ) : null}
-
-                        {result.warnings.length > 0 ? (
-                          <details className="research-warnings">
-                            <summary>Research warnings ({result.warnings.length})</summary>
-                            <ul>
-                              {result.warnings.map((w, wi) => (
-                                <li key={wi}>{w}</li>
-                              ))}
-                            </ul>
-                          </details>
-                        ) : null}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
+              {stops.map((stop, idx) => (
+                <StopAssessmentCard
+                  key={stop.id}
+                  stop={stop}
+                  index={idx}
+                  visit={stopVisits.find((v) => v.stopId === stop.id) ?? stopVisits[idx]}
+                  result={researchResults[stop.id]}
+                  view={assessments[stop.id]}
+                  needs={needs}
+                  staffReplies={staffReplies}
+                  onRetry={retryStop}
+                  onStaffReplyAdd={onStaffReplyAdd}
+                  onStaffReplyRemove={onStaffReplyRemove}
+                />
+              ))}
             </ol>
           </div>
         ) : null}

@@ -150,8 +150,9 @@ const ALLOWED_PROPERTIES = new Set([
 
 /** Landing page plus at most this many accessibility / visit / contact subpages. */
 const MAX_SUBPAGES = 2;
-const LANDING_TIMEOUT_MS = 8_000;
-const SUBPAGE_TIMEOUT_MS = 7_000;
+/** Landing pages can be large or slow from Cloud Run; 8s cut off reachable sites such as indianmusicexperience.org. */
+const LANDING_TIMEOUT_MS = 16_000;
+const SUBPAGE_TIMEOUT_MS = 8_000;
 /** One grounded Gemini call per venue; it must not out-wait the visitor. */
 const GEMINI_TIMEOUT_MS = 20_000;
 const MAX_PROMPT_CHARS = 24_000;

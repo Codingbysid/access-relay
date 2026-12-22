@@ -107,7 +107,10 @@ export function Step4ConsentResearch({
   const stopsWithWebsite = stops.filter((s) => s.officialWebsiteUrl);
   const stopsWithoutWebsite = stops.filter((s) => !s.officialWebsiteUrl);
   const researchStatus = overallResearchStatus(stops, researchResults);
-  const canContinue = researchStatus === 'done' || researchStatus === 'partial';
+  const researchFinished = researchStatus === 'done' || researchStatus === 'partial';
+  // Skipped only when consent is unnecessary because no stop has a website to contact.
+  const researchSkipped = stopsWithWebsite.length === 0;
+  const canDraftEmails = researchSkipped || (consentGiven && researchFinished);
 
   async function researchOneStop(stop: PlannerStop, abort: AbortController): Promise<StopResult> {
     if (!stop.officialWebsiteUrl) return { status: 'error', error: 'No official website.' };
@@ -272,7 +275,7 @@ export function Step4ConsentResearch({
           <button
             type="button"
             className="btn-primary"
-            disabled={!canContinue && stopsWithWebsite.length > 0 && consentGiven}
+            disabled={!canDraftEmails}
             onClick={onNext}
           >
             {consentGiven && researchStatus === 'loading'

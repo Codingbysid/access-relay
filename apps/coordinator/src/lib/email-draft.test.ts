@@ -118,8 +118,23 @@ describe('IME audit regression: overstated website wording', () => {
     expect(body).toMatch(/Minimum clear doorway width/);
     expect(body).toMatch(/Wheelchair-accessible toilet/);
     expect(body).toMatch(/lift is working on the day of my visit/);
-    expect(body).toMatch(/Wheelchair-accessible \(Blue Badge or equivalent\) parking/);
+    expect(body).toMatch(/Accessible \/ disabled parking/);
+    expect(body).not.toMatch(/Blue Badge/);
     expect(body).not.toContain('85 cm');
+  });
+
+  it('keeps Blue Badge wording only when the venue address is in the UK', () => {
+    const ukStop: PlannerStop = { ...stop, label: 'Tate Modern', address: 'Bankside, London, UK' };
+    const profile = buildProfileForStop(allNeeds, {
+      stopId: 's1',
+      date: '2026-12-13',
+      startTime: '11:00',
+      endTime: '13:30',
+      timeZone: 'Europe/London',
+    });
+    const assessment = evaluateEvidence(record, profile, '2026-12-12T09:00:00.000Z');
+    const body = generateEmailBody(ukStop, { status: 'success', assessment, contactEmail: null }, allNeeds, false);
+    expect(body).toMatch(/Wheelchair-accessible \(Blue Badge or equivalent\) parking/);
   });
 });
 

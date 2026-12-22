@@ -7,7 +7,13 @@ type SuccessResult = {
   contactEmail: string | null;
 };
 
-export function formatNeedForEmail(need: PlannerNeed, includePersonal: boolean): string {
+/** UK venues use Blue Badge wording; every other venue gets region-neutral parking language. */
+export function venueUsesUkParkingWording(stop: PlannerStop): boolean {
+  const haystack = `${stop.address ?? ''} ${stop.label}`;
+  return /\b(?:UK|U\.K\.|United Kingdom|England|Scotland|Wales|Northern Ireland)\b/i.test(haystack);
+}
+
+export function formatNeedForEmail(need: PlannerNeed, includePersonal: boolean, stop?: PlannerStop): string {
   if (need.level === 'unknown') return '';
   switch (need.kind) {
     case 'step_free':
@@ -21,7 +27,9 @@ export function formatNeedForEmail(need: PlannerNeed, includePersonal: boolean):
     case 'lift':
       return 'Whether the lift is working on the day of my visit';
     case 'parking':
-      return 'Wheelchair-accessible (Blue Badge or equivalent) parking';
+      return stop && venueUsesUkParkingWording(stop)
+        ? 'Wheelchair-accessible (Blue Badge or equivalent) parking'
+        : 'Accessible / disabled parking';
     case 'ramp':
       return 'Ramp access as an alternative to steps';
     case 'unassessed':
@@ -46,7 +54,7 @@ export function generateEmailBody(
 
   const pushNeed = (need: PlannerNeed | undefined) => {
     if (!need) return;
-    const desc = formatNeedForEmail(need, includePersonal);
+    const desc = formatNeedForEmail(need, includePersonal, stop);
     if (!desc || listed.has(desc)) return;
     listed.add(desc);
     bullets.push(`• ${desc}`);

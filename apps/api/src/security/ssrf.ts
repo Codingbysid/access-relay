@@ -278,7 +278,8 @@ export async function safeFetchText(
           signal: controller.signal,
           headers: {
             Accept: 'text/html, text/plain;q=0.9, */*;q=0.1',
-            'User-Agent': 'AccessRelayVenueResearch/1.0 (+https://accessrelay.dev)',
+            'User-Agent':
+              'Mozilla/5.0 (compatible; AccessRelayVenueResearch/1.0; +https://accessrelay.dev) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
           },
         });
       } catch (error) {

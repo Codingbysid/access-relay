@@ -6,7 +6,7 @@
  * Personal requirements (needs/stopVisits) stay in browser memory only.
  * Only public venue identifiers are sent to the research API.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StaffReplyLog } from '@accessrelay/contracts';
 import type { AgentExecutionTrace } from '../../lib/agent-trace.js';
 import { ProtocolInspector } from '../ProtocolInspector.js';
@@ -64,6 +64,8 @@ const STEP_LABELS: Record<PlannerStep, string> = {
 
 export function PlannerApp() {
   const [step, setStep] = useState<PlannerStep>(1);
+  /** Highest step the visitor has actually opened. Future steps stay unchecked until then. */
+  const [furthestStep, setFurthestStep] = useState<PlannerStep>(1);
   const [area, setArea] = useState('');
   const [searchLocation, setSearchLocation] = useState<SearchLocation | null>(null);
   const [stops, setStops] = useState<PlannerStop[]>([]);
@@ -110,8 +112,14 @@ export function PlannerApp() {
     setStaffReplies((prev) => prev.filter((r) => r.id !== replyId));
   }, []);
 
+  useEffect(() => {
+    setFurthestStep((prev) => (step > prev ? step : prev));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
+
   function handleStartOver() {
     setStep(1);
+    setFurthestStep(1);
     setArea('');
     setSearchLocation(null);
     setStops([]);
@@ -140,16 +148,12 @@ export function PlannerApp() {
 
   const completedSteps = useMemo<Set<PlannerStep>>(() => {
     const done = new Set<PlannerStep>();
-    if (area.trim()) done.add(1);
-    if (stops.length > 0) done.add(2);
-    if (stopVisits.length === stops.length && stops.length > 0) done.add(3);
-    if (Object.values(researchResults).some((r) => r.status === 'success' || r.status === 'error')) {
-      done.add(4);
-      done.add(5);
-      done.add(6);
+    // A step is complete only after the visitor has moved past it.
+    for (const s of [1, 2, 3, 4, 5, 6] as PlannerStep[]) {
+      if (furthestStep > s) done.add(s);
     }
     return done;
-  }, [area, stops, stopVisits, researchResults]);
+  }, [furthestStep]);
 
   return (
     <div>

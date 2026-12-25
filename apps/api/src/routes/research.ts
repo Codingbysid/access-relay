@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import type { AppConfig } from '../config.js';
 import { verifyFundedSession } from '../domain/session.js';
 import {
@@ -7,6 +7,7 @@ import {
   type QuotaReservation,
 } from '../domain/quotas.js';
 import { ApiError } from '../errors.js';
+import { requestBearerToken } from '../http/bearer.js';
 import type { HostnameResolver } from '../security/ssrf.js';
 import { researchVenueFacts, type InferenceGate } from '../services/venue-research.js';
 
@@ -58,13 +59,6 @@ function asOptionalString(value: unknown, field: string): string | undefined {
   return value.trim();
 }
 
-function bearerToken(request: FastifyRequest): string | null {
-  const header = request.headers.authorization;
-  if (typeof header !== 'string') return null;
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  return match?.[1]?.trim() || null;
-}
-
 export type ResearchRouteDeps = {
   fetchImpl?: typeof fetch;
   resolveHostname?: HostnameResolver;
@@ -110,7 +104,7 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
       // Server-funded Gemini extraction is only available to a verified funded session and
       // always goes through the shared atomic quota path. No session means keyword matching.
       let inference: InferenceGate | undefined;
-      const token = bearerToken(request);
+      const token = requestBearerToken(request);
       if (token && config.sessionSigningSecret && config.aiEnabled) {
         const origin =
           typeof request.headers.origin === 'string' && request.headers.origin.trim()

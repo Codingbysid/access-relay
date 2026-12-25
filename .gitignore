@@ -23,3 +23,7 @@ apps/coordinator/public/*
 .github/workflows/
 
 .local/
+tmp-reels/
+tmp-reels/*.mp4
+tmp-reels/*.webm
+tmp-reels/work-*/

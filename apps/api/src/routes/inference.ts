@@ -3,6 +3,7 @@ import type { AppConfig } from '../config.js';
 import { mintFundedSession, verifyFundedSession } from '../domain/session.js';
 import { reserveInferenceQuota, settleInferenceQuota, type QuotaReservation } from '../domain/quotas.js';
 import { ApiError, errorEnvelope } from '../errors.js';
+import { requestBearerToken } from '../http/bearer.js';
 import { redactForLog } from '../logging.js';
 
 type ChatBody = {
@@ -170,7 +171,7 @@ export function inferenceRoutes(config: AppConfig): FastifyPluginAsync {
       }
 
       const origin = requestOrigin(request);
-      const token = bearerToken(request);
+      const token = requestBearerToken(request);
       if (!token) throw new ApiError('UNAUTHORIZED', 'Funded session bearer token required.', 401);
       const claims = verifyFundedSession(token, config.sessionSigningSecret, app.now(), origin ?? undefined);
 
@@ -369,13 +370,6 @@ function requestOrigin(request: FastifyRequest): string | null {
   const origin = request.headers.origin;
   if (typeof origin === 'string' && origin.trim()) return origin.replace(/\/$/, '');
   return null;
-}
-
-function bearerToken(request: FastifyRequest): string | null {
-  const header = request.headers.authorization;
-  if (typeof header !== 'string') return null;
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  return match?.[1]?.trim() || null;
 }
 
 function publicApiBase(request: FastifyRequest): string {

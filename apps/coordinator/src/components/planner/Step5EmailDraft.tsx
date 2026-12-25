@@ -173,10 +173,7 @@ export function Step5EmailDraft({
           <p className="eyebrow">Step 5 of 6</p>
           <h1 className="step-panel__headline">Staff emails</h1>
           <div className="research-success-notice">
-            <span className="badge badge--meets">
-              <span aria-hidden="true" className="badge__icon">✓</span>
-              <span>Meets stated requirements</span>
-            </span>
+            <StatusBadge status="meets" />
             <p className="sidebar-lede">
               All researched stops appear to meet your requirements. No confirmation emails are needed.
             </p>

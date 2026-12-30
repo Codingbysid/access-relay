@@ -1,5 +1,10 @@
 import type { EvidenceAssessment } from '@accessrelay/access-engine';
 import type { PlannerNeed, PlannerStop, StopEmailDraft } from '../types.js';
+import {
+  filterUnacceptedGaps,
+  needToWebFallbackKey,
+  type WebFallbackDecisionMap,
+} from './web-fallback-decisions.js';
 
 type SuccessResult = {
   status: 'success';
@@ -47,6 +52,7 @@ export function generateEmailBody(
   result: SuccessResult,
   needs: PlannerNeed[],
   includePersonal: boolean,
+  webFallbackDecisions?: WebFallbackDecisionMap,
 ): string {
   const unknownOrConflict = result.assessment.checks.filter((c) => c.status !== 'meets');
   const listed = new Set<string>();
@@ -60,15 +66,33 @@ export function generateEmailBody(
     bullets.push(`• ${desc}`);
   };
 
-  if (unknownOrConflict.length > 0) {
-    for (const check of unknownOrConflict) {
-      pushNeed(needs.find((n) => n.id === check.requirementId));
+  const gapItems = unknownOrConflict.map((check) => {
+    const need = needs.find((n) => n.id === check.requirementId);
+    return {
+      check,
+      need,
+      needKey: need ? (needToWebFallbackKey(need) ?? undefined) : undefined,
+    };
+  });
+  const unacceptedGaps = webFallbackDecisions
+    ? filterUnacceptedGaps(gapItems, webFallbackDecisions, stop.id)
+    : gapItems;
+
+  if (unacceptedGaps.length > 0) {
+    for (const item of unacceptedGaps) {
+      pushNeed(item.need);
     }
   }
 
   if (includePersonal) {
-    for (const need of needs.filter((n) => n.level !== 'unknown')) {
-      pushNeed(need);
+    const personalItems = needs
+      .filter((n) => n.level !== 'unknown')
+      .map((need) => ({ need, needKey: needToWebFallbackKey(need) ?? undefined }));
+    const unacceptedPersonal = webFallbackDecisions
+      ? filterUnacceptedGaps(personalItems, webFallbackDecisions, stop.id)
+      : personalItems;
+    for (const item of unacceptedPersonal) {
+      pushNeed(item.need);
     }
   }
 
@@ -105,12 +129,13 @@ export function generateDraftForStop(
   stop: PlannerStop,
   result: SuccessResult,
   needs: PlannerNeed[],
+  webFallbackDecisions?: WebFallbackDecisionMap,
 ): StopEmailDraft {
   return {
     stopId: stop.id,
     to: result.contactEmail ?? '',
     subject: `Accessibility enquiry – ${stop.label}`,
-    body: generateEmailBody(stop, result, needs, false),
+    body: generateEmailBody(stop, result, needs, false, webFallbackDecisions),
     includeRequirements: false,
   };
 }

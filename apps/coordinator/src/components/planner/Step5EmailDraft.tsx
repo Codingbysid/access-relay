@@ -9,6 +9,7 @@ import {
 import type { StaffReplyLog } from '@accessrelay/contracts';
 import { repliesForStop } from '../../lib/staff-replies.js';
 import type { StopAssessmentView } from '../../lib/stop-assessment.js';
+import type { WebFallbackDecisionMap } from '../../lib/web-fallback-decisions.js';
 import { StaffReplyControl } from './StaffReplyControl.js';
 import type { PlannerNeed, PlannerStop, StopEmailDraft } from '../../types.js';
 import type { StopResult } from './Step4ConsentResearch.js';
@@ -26,6 +27,7 @@ type Props = {
   staffReplies?: StaffReplyLog[];
   onStaffReplyAdd?: (reply: StaffReplyLog) => void;
   onStaffReplyRemove?: (replyId: string) => void;
+  webFallbackDecisions?: WebFallbackDecisionMap;
   onNext: () => void;
   onBack: () => void;
 };
@@ -42,6 +44,7 @@ export function Step5EmailDraft({
   staffReplies = [],
   onStaffReplyAdd,
   onStaffReplyRemove,
+  webFallbackDecisions = {},
   onNext,
   onBack,
 }: Props) {
@@ -73,14 +76,20 @@ export function Step5EmailDraft({
       if (!result || result.status !== 'success' || !view) continue;
       const source = { status: 'success' as const, assessment: view.assessment, contactEmail: result.contactEmail };
       const existing = emailDrafts.find((d) => d.stopId === stop.id);
-      const generated = generateDraftForStop(stop, source, needs);
-      const freshBody = generateEmailBody(stop, source, needs, existing?.includeRequirements ?? false);
+      const generated = generateDraftForStop(stop, source, needs, webFallbackDecisions);
+      const freshBody = generateEmailBody(
+        stop,
+        source,
+        needs,
+        existing?.includeRequirements ?? false,
+        webFallbackDecisions,
+      );
       out[stop.id] = { ...reconcileDraft(existing, generated, freshBody), freshBody };
     }
     return out;
     // needsEmailStops derives from the inputs listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stops, needs, researchResults, assessments, emailDrafts]);
+  }, [stops, needs, researchResults, assessments, emailDrafts, webFallbackDecisions]);
 
   useEffect(() => {
     const next = [...emailDrafts];
@@ -148,6 +157,7 @@ export function Step5EmailDraft({
       { status: 'success', assessment: view.assessment, contactEmail: result.contactEmail },
       needs,
       include,
+      webFallbackDecisions,
     );
     if (rec?.edited) {
       // Keep the visitor's own words; the Regenerate button applies the new suggestion.

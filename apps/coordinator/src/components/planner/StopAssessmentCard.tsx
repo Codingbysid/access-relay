@@ -4,8 +4,15 @@ import { needLabel, reasonPlainEnglish, STAFF_REPLY_BADGE } from '../../lib/need
 import { listingWarningsForStop } from '../../lib/places-evidence.js';
 import { repliesForStop } from '../../lib/staff-replies.js';
 import { brandWideCaveat, type StopAssessmentView } from '../../lib/stop-assessment.js';
+import {
+  makeWebDecisionKey,
+  needToWebFallbackKey,
+  type WebFallbackDecision,
+  type WebFallbackDecisionMap,
+} from '../../lib/web-fallback-decisions.js';
 import type { PlannerNeed, PlannerStop, StopVisit } from '../../types.js';
 import { StaffReplyControl } from './StaffReplyControl.js';
+import { SearchEntryPointChip, WebFallbackFindingCard } from './WebFallbackFindingCard.js';
 import {
   extractionBadgeLabel,
   ResearchErrorBanner,
@@ -49,6 +56,8 @@ type Props = {
   onRetry: (stop: PlannerStop) => void;
   onStaffReplyAdd?: (reply: StaffReplyLog) => void;
   onStaffReplyRemove?: (replyId: string) => void;
+  webFallbackDecisions?: WebFallbackDecisionMap;
+  onWebFallbackDecisionChange?: (stopId: string, needKey: string, next: WebFallbackDecision) => void;
 };
 
 export function StopAssessmentCard({
@@ -62,6 +71,8 @@ export function StopAssessmentCard({
   onRetry,
   onStaffReplyAdd,
   onStaffReplyRemove,
+  webFallbackDecisions = {},
+  onWebFallbackDecisionChange,
 }: Props) {
   const hours = visit ? hoursForVisitDay(stop.openingHours, visit.date, visit.timeZone) : null;
   const hoursConflict =
@@ -215,6 +226,12 @@ export function StopAssessmentCard({
                     : undefined;
                 const status = check?.status ?? 'unknown';
                 const isNote = need.kind === 'unassessed';
+                const webNeedKey = needToWebFallbackKey(need);
+                const hasOfficialQuote = Boolean(claim?.supportingQuote?.trim());
+                const webFinding =
+                  !hasOfficialQuote && webNeedKey
+                    ? result.webFallback?.findings.find((f) => f.needKey === webNeedKey)
+                    : undefined;
                 const label = isNote
                   ? 'Noted — not assessed'
                   : status === 'meets'
@@ -262,6 +279,19 @@ export function StopAssessmentCard({
                         </a>
                       ) : null}
                     </div>
+                    {webFinding && webNeedKey ? (
+                      <WebFallbackFindingCard
+                        needLabel={needLabel(need)}
+                        finding={webFinding}
+                        decision={
+                          webFallbackDecisions[makeWebDecisionKey(stop.id, webNeedKey)] ??
+                          'ask_venue'
+                        }
+                        onDecisionChange={(next) =>
+                          onWebFallbackDecisionChange?.(stop.id, webNeedKey, next)
+                        }
+                      />
+                    ) : null}
                   </li>
                 );
               })}
@@ -297,6 +327,8 @@ export function StopAssessmentCard({
               </ul>
             </details>
           ) : null}
+
+          <SearchEntryPointChip html={result.webFallback?.searchEntryPointHtml} />
         </div>
       )}
     </li>

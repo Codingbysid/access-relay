@@ -16,6 +16,11 @@ import type { SearchLocation } from '../../lib/places-api.js';
 import { loadSavedOutings } from '../../lib/saved-outings.js';
 import { deriveAssessments } from '../../lib/stop-assessment.js';
 import { parseStoredStaffReplies } from '../../lib/staff-replies.js';
+import {
+  toggleWebFindingDecision,
+  type WebFallbackDecision,
+  type WebFallbackDecisionMap,
+} from '../../lib/web-fallback-decisions.js';
 import { Step1Welcome } from './Step1Welcome.js';
 import { Step2StopBuilder } from './Step2StopBuilder.js';
 import { Step3DatesNeeds } from './Step3DatesNeeds.js';
@@ -74,11 +79,18 @@ export function PlannerApp() {
   const [researchResults, setResearchResults] = useState<Record<string, StopResult>>({});
   const [emailDrafts, setEmailDrafts] = useState<StopEmailDraft[]>([]);
   const [staffReplies, setStaffReplies] = useState<StaffReplyLog[]>([]);
+  const [webFallbackDecisions, setWebFallbackDecisions] = useState<WebFallbackDecisionMap>({});
   const [agentTraces, setAgentTraces] = useState<Record<string, AgentExecutionTrace>>({});
   const [protocolOpen, setProtocolOpen] = useState(false);
   const handleTraceChange = useCallback((stopId: string, trace: AgentExecutionTrace) => {
     setAgentTraces((prev) => ({ ...prev, [stopId]: trace }));
   }, []);
+  const handleWebFallbackDecisionChange = useCallback(
+    (stopId: string, needKey: string, next: WebFallbackDecision) => {
+      setWebFallbackDecisions((prev) => toggleWebFindingDecision(prev, stopId, needKey, next));
+    },
+    [],
+  );
 
   // Keep stopVisits in sync with stops list (add default entries for new stops).
   function handleStopsChange(next: PlannerStop[]) {
@@ -128,6 +140,7 @@ export function PlannerApp() {
     setResearchResults({});
     setEmailDrafts([]);
     setStaffReplies([]);
+    setWebFallbackDecisions({});
     setAgentTraces({});
   }
 
@@ -258,6 +271,8 @@ export function PlannerApp() {
             staffReplies={staffReplies}
             onStaffReplyAdd={handleStaffReplyAdd}
             onStaffReplyRemove={handleStaffReplyRemove}
+            webFallbackDecisions={webFallbackDecisions}
+            onWebFallbackDecisionChange={handleWebFallbackDecisionChange}
             onProtocolOpen={() => setProtocolOpen(true)}
             onNext={() => setStep(5)}
             onBack={() => setStep(3)}
@@ -273,6 +288,7 @@ export function PlannerApp() {
             staffReplies={staffReplies}
             onStaffReplyAdd={handleStaffReplyAdd}
             onStaffReplyRemove={handleStaffReplyRemove}
+            webFallbackDecisions={webFallbackDecisions}
             onNext={() => setStep(6)}
             onBack={() => setStep(4)}
           />

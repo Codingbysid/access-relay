@@ -1,5 +1,9 @@
 import { useRef, useState } from 'react';
-import type { StaffReplyLog, VenueEvidenceRecord } from '@accessrelay/contracts';
+import type { StaffReplyLog, VenueEvidenceRecord, WebFallbackResult } from '@accessrelay/contracts';
+import type {
+  WebFallbackDecision,
+  WebFallbackDecisionMap,
+} from '../../lib/web-fallback-decisions.js';
 import { mergePlacesClaims } from '../../lib/places-evidence.js';
 import { buildEvidenceRecord, type ResearchApiResult } from '../../lib/research-api.js';
 import { researchThroughPlanner, type ResearchPath } from '../../lib/planner-runtime.js';
@@ -31,6 +35,8 @@ type Props = {
   staffReplies?: StaffReplyLog[];
   onStaffReplyAdd?: (reply: StaffReplyLog) => void;
   onStaffReplyRemove?: (replyId: string) => void;
+  webFallbackDecisions?: WebFallbackDecisionMap;
+  onWebFallbackDecisionChange?: (stopId: string, needKey: string, next: WebFallbackDecision) => void;
   onNext: () => void;
   onBack: () => void;
   protocolOpen?: boolean;
@@ -52,6 +58,7 @@ export type StopResult =
       retrievedAt: string;
       researchPath: ResearchPath;
       emailDomainMatchesWebsite: boolean | null;
+      webFallback?: WebFallbackResult | null;
     }
   | { status: 'error'; error: string };
 
@@ -92,6 +99,8 @@ export function Step4ConsentResearch({
   staffReplies = [],
   onStaffReplyAdd,
   onStaffReplyRemove,
+  webFallbackDecisions = {},
+  onWebFallbackDecisionChange,
   onNext,
   onBack,
   onProtocolOpen,
@@ -142,6 +151,7 @@ export function Step4ConsentResearch({
         result.pagesFetched[0]?.retrievedAt ?? result.retrievedAt ?? new Date().toISOString(),
       researchPath: researched.path,
       emailDomainMatchesWebsite: result.emailDomainMatchesWebsite ?? null,
+      webFallback: result.webFallback ?? null,
     };
   }
 
@@ -235,6 +245,8 @@ export function Step4ConsentResearch({
                   onRetry={retryStop}
                   onStaffReplyAdd={onStaffReplyAdd}
                   onStaffReplyRemove={onStaffReplyRemove}
+                  webFallbackDecisions={webFallbackDecisions}
+                  onWebFallbackDecisionChange={onWebFallbackDecisionChange}
                 />
               ))}
             </ol>

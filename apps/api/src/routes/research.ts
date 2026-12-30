@@ -8,8 +8,40 @@ import {
 } from '../domain/quotas.js';
 import { ApiError } from '../errors.js';
 import { requestBearerToken } from '../http/bearer.js';
+import { runTier2WebSearchFallback } from '../lib/web-search-fallback.js';
 import type { HostnameResolver } from '../security/ssrf.js';
-import { researchVenueFacts, type InferenceGate } from '../services/venue-research.js';
+import { researchVenueFacts, type InferenceGate, type ResearchResult } from '../services/venue-research.js';
+
+const TIER2_NEED_KEYS = [
+  'step_free',
+  'doorway_width',
+  'accessible_toilet',
+  'lift',
+  'parking',
+] as const;
+
+const CLAIM_PROPERTY_TO_NEED_KEY: Record<string, string> = {
+  step_free_entrance: 'step_free',
+  clear_width_cm: 'doorway_width',
+  accessible_toilet: 'accessible_toilet',
+  lift_present: 'lift',
+  lift_state: 'lift',
+  accessible_parking: 'parking',
+};
+
+function findMissingTier2Needs(result: ResearchResult): string[] {
+  if (result.fetchStatus === 'blocked_by_site' || result.fetchStatus === 'unreachable') {
+    return [...TIER2_NEED_KEYS];
+  }
+  const covered = new Set<string>();
+  for (const claim of result.claims) {
+    if (claim.state === 'known' && claim.supportingQuote.trim().length > 0) {
+      const key = CLAIM_PROPERTY_TO_NEED_KEY[claim.property];
+      if (key) covered.add(key);
+    }
+  }
+  return TIER2_NEED_KEYS.filter((key) => !covered.has(key));
+}
 
 type ResearchBody = {
   placeId?: unknown;
@@ -62,6 +94,7 @@ function asOptionalString(value: unknown, field: string): string | undefined {
 export type ResearchRouteDeps = {
   fetchImpl?: typeof fetch;
   resolveHostname?: HostnameResolver;
+  webFallbackImpl?: typeof runTier2WebSearchFallback;
 };
 
 export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}): FastifyPluginAsync {
@@ -153,11 +186,12 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
       reply.raw.on('close', onClose);
 
       try {
+        const venueName = asOptionalString(body.venueName, 'venueName');
         const result = await researchVenueFacts(
           config,
           {
             placeId: asOptionalString(body.placeId, 'placeId'),
-            venueName: asOptionalString(body.venueName, 'venueName'),
+            venueName,
             officialWebsiteUrl,
             visitDate: asOptionalString(body.visitDate, 'visitDate'),
           },
@@ -170,9 +204,44 @@ export function researchRoutes(config: AppConfig, deps: ResearchRouteDeps = {}):
           },
         );
 
+        let webFallback = null;
+        const missingNeeds = findMissingTier2Needs(result);
+        const geminiApiKey =
+          process.env.GEMINI_API_KEY?.trim() || config.llmRouterApiKey?.trim() || '';
+        const geminiModel =
+          process.env.GEMINI_MODEL?.trim() || config.llmAllowedModels[0] || 'gemini-3.8-flash';
+        if (
+          missingNeeds.length > 0 &&
+          (config.aiEnabled || deps.webFallbackImpl) &&
+          (geminiApiKey || deps.webFallbackImpl) &&
+          !abort.signal.aborted
+        ) {
+          let fallbackVenueName = venueName || '';
+          if (!fallbackVenueName) {
+            try {
+              fallbackVenueName = new URL(officialWebsiteUrl).hostname.replace(/^www\./, '');
+            } catch {
+              fallbackVenueName = '';
+            }
+          }
+          try {
+            webFallback = await (deps.webFallbackImpl ?? runTier2WebSearchFallback)({
+              venueName: fallbackVenueName,
+              missingNeeds,
+              apiKey: geminiApiKey,
+              model: geminiModel,
+              fetchImpl: deps.fetchImpl,
+            });
+          } catch {
+            // Graceful fallback: never fail Tier-1 research if Tier-2 errors.
+            webFallback = null;
+          }
+        }
+
         return reply.code(200).send({
           schemaVersion: '1.0',
           ...result,
+          webFallback,
         });
       } finally {
         reply.raw.off('close', onClose);

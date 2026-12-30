@@ -1,3 +1,5 @@
+import type { WebFallbackResult } from './web-fallback.js';
+
 export type CheckStatus = 'meets' | 'conflicts' | 'unknown';
 
 // ── Evidence types ────────────────────────────────────────────────────────────
@@ -140,6 +142,8 @@ export interface VenueEvidenceRecord {
   claims: EvidenceClaim[];
   /** Absent means `ok`. When not `ok`, `claims` holds no website evidence. */
   fetchStatus?: WebsiteFetchStatus;
+  /** Optional Tier-2 third-party Google Search grounding fallback results. */
+  webFallback?: WebFallbackResult | null;
   attribution?: {
     provider: string;
     htmlAttributions?: string[];
@@ -319,3 +323,11 @@ export {
   type ClaimRuleContext,
   type ClaimRuleResult,
 } from './claim-rules.js';
+
+export {
+  computeSourceAgeLabel,
+  type SourceTier,
+  type WebFallbackFinding,
+  type WebFallbackResult,
+  type WebFallbackSource,
+} from './web-fallback.js';

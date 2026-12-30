@@ -9,6 +9,7 @@ import type {
   EvidenceClaim,
   EvidenceProperty,
   VenueEvidenceRecord,
+  WebFallbackResult,
   WebsiteFetchStatus,
 } from '@accessrelay/contracts';
 import { EVIDENCE_PROPERTIES } from '@accessrelay/contracts';
@@ -49,6 +50,8 @@ export type ResearchApiResult = {
   emailDomainMatchesWebsite?: boolean | null;
   /** Absent (older servers) means `ok`. Not `ok` means the website could not be read. */
   fetchStatus?: WebsiteFetchStatus;
+  /** Optional Tier-2 third-party Google Search grounding fallback results. */
+  webFallback?: WebFallbackResult | null;
   retrievedAt?: string;
 };
 

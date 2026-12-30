@@ -230,6 +230,47 @@ export const venueEvidenceRecordSchema = {
     timeZone: { type: 'string', minLength: 1, maxLength: 100 },
     claims: { type: 'array', maxItems: 500, items: evidenceClaimSchema },
     fetchStatus: { type: 'string', enum: WEBSITE_FETCH_STATUSES },
+    webFallback: {
+      anyOf: [
+        { type: 'null' },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['findings', 'searchEntryPointHtml', 'queriedAt'],
+          properties: {
+            findings: {
+              type: 'array',
+              maxItems: 20,
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['needKey', 'sourceTier', 'status', 'summary', 'source'],
+                properties: {
+                  needKey: { type: 'string', minLength: 1, maxLength: 80 },
+                  sourceTier: { type: 'string', const: 'third_party_web' },
+                  status: { type: 'string', const: 'needs_confirmation' },
+                  summary: { type: 'string', minLength: 1, maxLength: 2000 },
+                  source: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['title', 'url', 'domain', 'publishedDate', 'ageLabel'],
+                    properties: {
+                      title: { type: 'string', minLength: 1, maxLength: 500 },
+                      url: { type: 'string', format: 'uri', maxLength: 2000 },
+                      domain: { type: 'string', minLength: 1, maxLength: 300 },
+                      publishedDate: { anyOf: [{ type: 'string', maxLength: 40 }, { type: 'null' }] },
+                      ageLabel: { type: 'string', minLength: 1, maxLength: 80 },
+                    },
+                  },
+                },
+              },
+            },
+            searchEntryPointHtml: { anyOf: [{ type: 'string', maxLength: 32768 }, { type: 'null' }] },
+            queriedAt: { type: 'string', format: 'date-time', maxLength: 40 },
+          },
+        },
+      ],
+    },
     attribution: {
       type: 'object',
       additionalProperties: false,
